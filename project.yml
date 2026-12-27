@@ -62,6 +62,11 @@ targets:
         product: Supabase
       - package: GoogleSignIn
         product: GoogleSignIn
+    entitlements:
+      path: Lightstack/Lightstack.entitlements
+      properties:
+        com.apple.developer.applesignin:
+          - Default
 
   # Lock screen / Dynamic Island Live Activity for the active workout. Its bundle id must
   # be prefixed by the app's, and its version numbers must equal the app's.
