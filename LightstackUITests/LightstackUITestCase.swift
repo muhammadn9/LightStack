@@ -201,6 +201,16 @@ class LightstackUITestCase: XCTestCase {
 
     // MARK: - Flows
 
+    /// Gym side -> nutrition side (Journal).
+    /// The tap is retried because just after a simulator boot backboardd can register the virtual digitizer
+    /// twice and cancel the first tap (a simulator fault, not the app). `side.switch` exists on both sides, so
+    /// the retry is safe only because the journal is checked before every tap.
+    func openNutrition() {
+        let journal = app.descendants(matching: .any).matching(identifier: "journal.ring.calories").firstMatch
+        tap(app.buttons["side.switch"].firstMatch, until: journal)
+        waitFor(journal, "Journal did not appear after switching sides")
+    }
+
     /// Today tab -> Push -> Generate -> Start. Ends on the first exercise page.
     func generateAndStartPushWorkout() {
         tap(app.buttons["chip.Push"])

@@ -9,11 +9,6 @@ final class NutritionKitchenUITests: LightstackUITestCase {
         app.descendants(matching: .any).matching(identifier: id).firstMatch
     }
 
-    private func openNutrition() {
-        tap(app.buttons["side.switch"].firstMatch)
-        waitFor(any("journal.ring.calories"), "Journal did not appear after switching sides")
-    }
-
     private func menuItem(_ id: String, _ title: String) -> XCUIElement {
         let byId = app.buttons[id].firstMatch
         if byId.waitForExistence(timeout: 4) { return byId }

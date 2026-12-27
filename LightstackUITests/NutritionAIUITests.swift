@@ -8,11 +8,6 @@ final class NutritionAIUITests: LightstackUITestCase {
         app.descendants(matching: .any).matching(identifier: id).firstMatch
     }
 
-    private func openNutrition() {
-        tap(app.buttons["side.switch"].firstMatch)
-        waitFor(any("journal.ring.calories"), "Journal did not appear after switching sides")
-    }
-
     private func openAIFromPlus() {
         tap(app.buttons["journal.plus"])
         let ai = app.buttons["addmenu.ai"]
