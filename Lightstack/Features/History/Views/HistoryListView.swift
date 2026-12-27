@@ -6,6 +6,7 @@ struct HistoryListView: View {
     @EnvironmentObject var environment: AppEnvironment
     @State private var viewModel: HistoryViewModel?
     @State private var showImport = false
+    @State private var showExport = false
 
     var body: some View {
         NavigationStack {
@@ -24,6 +25,9 @@ struct HistoryListView: View {
                 if viewModel != nil {
                     HStack {
                         Spacer()
+                        if let vm = viewModel {
+                            ExportButton(viewModel: vm) { showExport = true }
+                        }
                         Button { showImport = true } label: {
                             Image(systemName: "square.and.arrow.down")
                                 .font(.title3)
@@ -43,6 +47,12 @@ struct HistoryListView: View {
                         .keyboardDoneButton()
                 }
             }
+            .sheet(isPresented: $showExport) {
+                if let userId = environment.authService.currentUser()?.userId {
+                    WorkoutExportView(userId: userId)
+                        .keyboardDoneButton()
+                }
+            }
             .onAppear { loadHistory() }
             .onReceive(NotificationCenter.default.publisher(for: .syncRestoreDidChangeLocalData)) { _ in
                 loadHistory()
@@ -59,6 +69,27 @@ struct HistoryListView: View {
             viewModel = vm
         }
         viewModel?.loadWorkouts(userId: userId)
+    }
+}
+
+// MARK: - ExportButton
+
+/// Hidden while there is no history at all (not merely while a filter shows nothing).
+private struct ExportButton: View {
+    @ObservedObject var viewModel: HistoryViewModel
+    let action: () -> Void
+
+    var body: some View {
+        if !viewModel.allWorkouts.isEmpty {
+            Button(action: action) {
+                Image(systemName: "square.and.arrow.up")
+                    .font(.title3)
+                    .foregroundStyle(AppTheme.accent)
+                    .frame(minWidth: 44, minHeight: 44)
+            }
+            .accessibilityIdentifier("exportWorkoutsButton")
+            .accessibilityLabel("Export workouts")
+        }
     }
 }
 

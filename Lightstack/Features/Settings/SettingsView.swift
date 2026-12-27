@@ -11,6 +11,7 @@ struct SettingsView: View {
     @AppStorage(CoachPreferences.sharePreWorkoutMealsKey) private var shareMeals = true
     @State private var unsyncedCount = 0
     @State private var showUnsyncedAlert = false
+    @State private var showExport = false
 
     // Pushed from Profile's NavigationStack (gear button), so it uses the
     // system navigation bar for its title and back button.
@@ -67,6 +68,10 @@ struct SettingsView: View {
 
                 Section("Backup") {
                     BackupStatusRow()
+                    Button("Export workout history") { showExport = true }
+                        .foregroundStyle(AppTheme.textPrimary)
+                        .accessibilityIdentifier("settings.exportWorkouts")
+                        .listRowBackground(AppTheme.surface)
                     NavigationLink(destination: DiagnosticsView()) {
                         Text("Diagnostics")
                     }
@@ -113,6 +118,12 @@ struct SettingsView: View {
                     .accessibilityIdentifier("settings.unsynced.cancel")
             } message: {
                 Text("\(unsyncedCount) \(unsyncedCount == 1 ? "change is" : "changes are") saved on this iPhone but not yet uploaded. They'll upload next time you sign in on this device.")
+            }
+        }
+        .sheet(isPresented: $showExport) {
+            if let userId = environment.authService.currentUser()?.userId {
+                WorkoutExportView(userId: userId)
+                    .keyboardDoneButton()
             }
         }
         .alert("Account problem", isPresented: Binding(
