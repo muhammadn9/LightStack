@@ -137,6 +137,7 @@ final class WorkoutExportTests: XCTestCase {
     }
 
     // MARK: - Snapshot
+    // Saving uses the main-queue context, so async tests that save must run on the main actor.
 
     private func save(_ workout: Workout, _ exercises: [(Exercise, [WorkoutSet])], to storage: LocalStorageService) {
         storage.saveWorkout(workout)
@@ -146,6 +147,7 @@ final class WorkoutExportTests: XCTestCase {
         }
     }
 
+    @MainActor
     func testSnapshotHasEveryWorkoutPast200AndOnlyThisUsersLoggedOnes() async throws {
         let storage = LocalStorageService(inMemory: true)
         storage.performBatch {
@@ -164,6 +166,7 @@ final class WorkoutExportTests: XCTestCase {
         XCTAssertEqual(history.map(\.workout.date), history.map(\.workout.date).sorted())
     }
 
+    @MainActor
     func testSnapshotOrdersExercisesAndSetsAndLettersSupersets() async throws {
         let storage = LocalStorageService(inMemory: true)
         let first = UUID()
