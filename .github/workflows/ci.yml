@@ -96,12 +96,20 @@ jobs:
           if-no-files-found: ignore
 
   ui-tests:
-    name: UI tests (nightly)
+    name: UI tests (nightly, part ${{ matrix.shard }} of 4)
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: macos-latest
-    timeout-minutes: 120
+    # The whole suite takes about 3 hours on one runner, so it is split four ways.
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@v4
+
+      - name: Every UI test class is in exactly one part
+        run: python3 scripts/ci_ui_shards.py --check --of 4
 
       - name: Write placeholder Secrets.xcconfig
         run: scripts/ci_write_secrets.sh
@@ -126,19 +134,164 @@ jobs:
         run: python3 scripts/ci_pick_simulator.py >> "$GITHUB_ENV"
 
       - name: Run UI suite
+        # Below the job limit, so a hung part still uploads its failure list and xcresult.
+        timeout-minutes: 75
+        env:
+          SHARD: ${{ matrix.shard }}
         run: |
           set -o pipefail
+          python3 scripts/ci_ui_shards.py --shard "$SHARD" --of 4 > "$RUNNER_TEMP/shard-args.txt"
+          only=()
+          while IFS= read -r line; do
+            only+=("$line")
+          done < "$RUNNER_TEMP/shard-args.txt"
+          # With no filter xcodebuild would run the whole suite.
+          if [ "${#only[@]}" -eq 0 ]; then
+            echo "::error::No test classes for this part."
+            exit 1
+          fi
           xcodebuild test \
             -project Lightstack.xcodeproj -scheme LightstackUITests \
             -destination "id=$SIM_UDID" \
             -clonedSourcePackagesDirPath "$SPM_DIR" \
             -resultBundlePath "$RUNNER_TEMP/ui.xcresult" \
-            CODE_SIGNING_ALLOWED=NO
+            "${only[@]}" \
+            CODE_SIGNING_ALLOWED=NO 2>&1 | tee "$RUNNER_TEMP/ui.log"
 
-      - name: Upload xcresult on failure
-        if: failure()
+      - name: List failed tests
+        if: always()
+        env:
+          SHARD: ${{ matrix.shard }}
+        run: |
+          out="$RUNNER_TEMP/ui-failures-$SHARD.txt"
+          : > "$out"
+          if [ -f "$RUNNER_TEMP/ui.log" ]; then
+            sed -n "s/^Test Case '-\[LightstackUITests\.\([A-Za-z0-9_]*\) \([A-Za-z0-9_]*\)\]' failed (.*/\1.\2/p" \
+              "$RUNNER_TEMP/ui.log" | sort -u > "$out"
+          fi
+          cat "$out"
+          # The closing summary line is only printed when the suite ran to the end.
+          status="part $SHARD did not finish"
+          if [ -f "$RUNNER_TEMP/ui.log" ] &&
+             grep -qE "^Test Suite '(Selected tests|All tests)' (passed|failed)" "$RUNNER_TEMP/ui.log"; then
+            status="finished"
+          fi
+          echo "$status" | tee "$RUNNER_TEMP/ui-status-$SHARD.txt"
+
+      - name: Upload failed test list
+        if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: ui-xcresult
+          name: ui-failures-${{ matrix.shard }}
+          path: |
+            ${{ runner.temp }}/ui-failures-${{ matrix.shard }}.txt
+            ${{ runner.temp }}/ui-status-${{ matrix.shard }}.txt
+          if-no-files-found: ignore
+
+      - name: Upload xcresult on failure or cancellation
+        if: failure() || cancelled()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ui-xcresult-${{ matrix.shard }}
           path: ${{ runner.temp }}/ui.xcresult
           if-no-files-found: ignore
+
+  # Opens or updates an issue when the nightly run is not green, and closes it when it is.
+  nightly-report:
+    name: Report nightly UI result
+    needs: ui-tests
+    if: always() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+      actions: read
+    steps:
+      - name: Download failed test lists
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          pattern: ui-failures-*
+          path: ${{ runner.temp }}/failures
+          merge-multiple: true
+
+      - name: Update the tracking issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RESULT: ${{ needs.ui-tests.result }}
+          OWNER: ${{ github.repository_owner }}
+          REF: ${{ github.ref }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          TITLE: Nightly UI tests failing
+        run: |
+          set -eo pipefail
+          body="$RUNNER_TEMP/body.md"
+          failed="$RUNNER_TEMP/failed.txt"
+          mkdir -p "$RUNNER_TEMP/failures"
+          find "$RUNNER_TEMP/failures" -type f -name 'ui-failures-*.txt' -exec cat {} + | sort -u > "$failed"
+
+          open=$(gh issue list --state open --limit 500 --json number,title \
+            --jq '.[] | select(.title == env.TITLE) | .number')
+
+          if [ "$RESULT" = "success" ]; then
+            if [ -z "$open" ]; then
+              echo "Nightly UI tests passed and there is no open issue."
+              exit 0
+            fi
+            for number in $open; do
+              if [ "$REF" != "refs/heads/main" ]; then
+                echo "Not on main: would have commented on and closed issue #$number."
+                continue
+              fi
+              gh issue close "$number" --comment "Nightly UI tests passed again: $RUN_URL"
+            done
+            exit 0
+          fi
+
+          unfinished="$RUNNER_TEMP/unfinished.txt"
+          : > "$unfinished"
+          for part in 1 2 3 4; do
+            status=$(find "$RUNNER_TEMP/failures" -type f -name "ui-status-$part.txt" -exec cat {} +)
+            if [ -z "$status" ]; then
+              echo "part $part did not finish (nothing was uploaded)" >> "$unfinished"
+            elif [ "$status" != "finished" ]; then
+              echo "$status" >> "$unfinished"
+            fi
+          done
+
+          {
+            echo "Run: $RUN_URL"
+            echo "Result: $RESULT"
+            echo
+            if [ -s "$unfinished" ]; then
+              echo "Parts that did not finish:"
+              sed 's/^/- /' "$unfinished"
+              echo
+            fi
+            if [ -s "$failed" ]; then
+              echo "Failed tests:"
+              sed 's/^/- /' "$failed"
+            elif [ -s "$unfinished" ]; then
+              echo "No failed tests were recorded."
+            else
+              echo "Every part finished and no failed tests were recorded. Check the run."
+            fi
+          } > "$body"
+
+          number=$(echo "$open" | head -n 1)
+          if [ "$REF" != "refs/heads/main" ]; then
+            if [ -n "$number" ]; then
+              echo "Not on main: would have commented on issue #$number:"
+            else
+              echo "Not on main: would have opened \"$TITLE\" assigned to $OWNER:"
+            fi
+            cat "$body"
+          elif [ -n "$number" ]; then
+            gh issue comment "$number" --body-file "$body"
+          else
+            # An organisation cannot be an assignee, so still open the issue without one.
+            gh issue create --title "$TITLE" --body-file "$body" --assignee "$OWNER" ||
+              gh issue create --title "$TITLE" --body-file "$body"
+          fi
