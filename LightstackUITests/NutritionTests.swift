@@ -16,12 +16,6 @@ final class NutritionTests: LightstackUITestCase {
         tap(app.buttons["side.switch"].firstMatch)
     }
 
-    /// Gym side -> nutrition side (Journal).
-    private func openNutrition() {
-        switchSide()
-        waitFor(any("journal.ring.calories"), "Journal did not appear after switching sides")
-    }
-
     /// Goals tab -> set targets -> back to Journal.
     private func setTargets(protein: String = "100", carbs: String = "200", fat: String = "50") {
         openTab("Goals")

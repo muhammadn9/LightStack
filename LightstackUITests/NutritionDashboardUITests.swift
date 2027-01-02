@@ -8,8 +8,7 @@ final class NutritionDashboardUITests: LightstackUITestCase {
     }
 
     private func openDashboard() {
-        tap(app.buttons["side.switch"].firstMatch)
-        waitFor(any("journal.ring.calories"), "Journal did not appear after switching sides")
+        openNutrition()
         openTab("Dashboard")
         waitFor(any("dashboard.macros"))
     }
@@ -107,8 +106,7 @@ final class NutritionDashboardUITests: LightstackUITestCase {
 
     func testLogWeightFromMenuUpdatesCard() throws {
         launchApp()
-        tap(app.buttons["side.switch"].firstMatch)
-        waitFor(any("journal.ring.calories"))
+        openNutrition()
         logWeight("178.4")
         openTab("Dashboard")
         waitFor(any("dashboard.macros"))

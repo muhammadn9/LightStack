@@ -8,11 +8,6 @@ final class NutritionAIUITests: LightstackUITestCase {
         app.descendants(matching: .any).matching(identifier: id).firstMatch
     }
 
-    private func openNutrition() {
-        tap(app.buttons["side.switch"].firstMatch)
-        waitFor(any("journal.ring.calories"), "Journal did not appear after switching sides")
-    }
-
     private func openAIFromPlus() {
         tap(app.buttons["journal.plus"])
         let ai = app.buttons["addmenu.ai"]
@@ -43,8 +38,12 @@ final class NutritionAIUITests: LightstackUITestCase {
         XCTAssertTrue(any("journal.ring.calories").label.contains("500"), any("journal.ring.calories").label)
         // The default meal depends on the time of day: open whichever meal holds the 500 kcal.
         let logged = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'journal.meal.' AND label CONTAINS '500 calories'")).firstMatch
-        tap(logged)
-        waitFor(app.buttons["journal.entry.Chicken Burrito Bowl"], "Logged food missing from journal")
+        waitFor(logged)
+        // Depending on the meal, the card starts behind the floating search bar or off screen; scroll it clear before tapping.
+        scrollIntoClearBand(logged)
+        let entry = app.buttons["journal.entry.Chicken Burrito Bowl"]
+        tapAt(logged, until: entry)
+        waitFor(entry, "Logged food missing from journal")
         shot("ai-journal")
     }
 

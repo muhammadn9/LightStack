@@ -9,11 +9,6 @@ final class NutritionFoodDatabaseUITests: LightstackUITestCase {
 
     private func label(_ id: String) -> String { waitFor(any(id)).label }
 
-    private func openNutrition() {
-        tap(app.buttons["side.switch"].firstMatch)
-        waitFor(any("journal.ring.calories"), "Journal did not appear after switching sides")
-    }
-
     private func setTargets() {
         openTab("Goals")
         tap(app.buttons["goals.add"])

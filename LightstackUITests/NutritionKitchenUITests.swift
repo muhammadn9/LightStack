@@ -9,47 +9,10 @@ final class NutritionKitchenUITests: LightstackUITestCase {
         app.descendants(matching: .any).matching(identifier: id).firstMatch
     }
 
-    private func openNutrition() {
-        tap(app.buttons["side.switch"].firstMatch)
-        waitFor(any("journal.ring.calories"), "Journal did not appear after switching sides")
-    }
-
     private func menuItem(_ id: String, _ title: String) -> XCUIElement {
         let byId = app.buttons[id].firstMatch
         if byId.waitForExistence(timeout: 4) { return byId }
         return app.buttons[title].firstMatch
-    }
-
-    /// Coordinate taps retried until `target` appears; for elements XCUITest wrongly reports as not hittable.
-    @discardableResult
-    private func tapAt(_ element: XCUIElement, until target: XCUIElement, attempts: Int = 3) -> Bool {
-        for _ in 0..<attempts {
-            if target.exists { return true }
-            if element.waitForExistence(timeout: 10) {
-                waitUntilHittable(element)
-                element.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
-            }
-            if target.waitForExistence(timeout: 8) { return true }
-        }
-        return target.exists
-    }
-
-    /// Drags the journal until `element` sits in the clear band between the pinned header and the floating
-    /// search bar. A flick (`swipeUp`) coasts a variable distance, and when it overshoots the card ends up under
-    /// the header, so a coordinate tap at its centre lands on the header instead of the card.
-    private func scrollIntoClearBand(_ element: XCUIElement, top: CGFloat = 200, bottomInset: CGFloat = 260) {
-        let window = app.windows.firstMatch
-        let height = window.frame.height
-        for _ in 0..<8 {
-            let frame = element.frame
-            guard frame.minY < top || frame.maxY > height - bottomInset else { return }
-            let target = (top + height - bottomInset) / 2 - frame.height / 2
-            let delta = max(-300, min(300, frame.minY - target))
-            let mid: CGFloat = 0.5
-            let from = window.coordinate(withNormalizedOffset: CGVector(dx: mid, dy: mid + (delta > 0 ? 0.15 : -0.15)))
-            let to = window.coordinate(withNormalizedOffset: CGVector(dx: mid, dy: mid + (delta > 0 ? 0.15 : -0.15) - delta / height))
-            from.press(forDuration: 0.1, thenDragTo: to)
-        }
     }
 
     private func start() {

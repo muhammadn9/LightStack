@@ -41,11 +41,6 @@ final class CoachNutritionUITests: LightstackUITestCase {
         scrollTo(app.switches["settings.shareNutrition"])
     }
 
-    private func openNutritionJournal() {
-        tap(app.buttons["side.switch"].firstMatch)
-        waitFor(anyElement("journal.ring.calories"), "Journal did not appear after switching sides")
-    }
-
     private func openJournalSettings() {
         tap(app.buttons["journal.menu"])
         tap(app.buttons["journal.menu.settings"])
@@ -88,7 +83,7 @@ final class CoachNutritionUITests: LightstackUITestCase {
 
     func testNutritionSideSettingsShareTheSameSwitches() throws {
         launchApp()
-        openNutritionJournal()
+        openNutrition()
         openJournalSettings()
         let summary = waitFor(app.switches["settings.shareNutrition"])
         XCTAssertTrue(isOn(summary))
@@ -106,7 +101,7 @@ final class CoachNutritionUITests: LightstackUITestCase {
 
     func testTrainingDayCardShowsDismissesAndStaysHidden() throws {
         launchApp(colorScheme: "light", extraArguments: fuelSeed)
-        openNutritionJournal()
+        openNutrition()
         let card = waitFor(anyElement("journal.trainingDay"), "Training-day card missing on a training day")
         _ = card
         XCTAssertTrue(anyElement("journal.trainingDay.title").label.hasPrefix("Training day"), anyElement("journal.trainingDay.title").label)
@@ -125,7 +120,7 @@ final class CoachNutritionUITests: LightstackUITestCase {
 
     func testTrainingDayTipsSwitchHidesTheCard() throws {
         launchApp(extraArguments: fuelSeed)
-        openNutritionJournal()
+        openNutrition()
         waitFor(anyElement("journal.trainingDay"))
 
         openJournalSettings()
@@ -143,7 +138,7 @@ final class CoachNutritionUITests: LightstackUITestCase {
 
     func testNoTrainingDayCardWithoutTheSeededTargets() throws {
         launchApp()
-        openNutritionJournal()
+        openNutrition()
         XCTAssertFalse(anyElement("journal.trainingDay").waitForExistence(timeout: 3), "No targets means no card")
     }
 
