@@ -63,7 +63,6 @@ struct OpenFoodFactsProduct: Equatable, Identifiable, Codable {
     var warnings: [OpenFoodFactsWarning]
 
     var id: String { barcode }
-    var displayBrand: String? { brand }
     /// Weight of the portion in grams (nil for millilitre products).
     var servingGrams: Double? { servingUnit == "g" ? servingAmount : nil }
 

@@ -134,6 +134,7 @@ struct KitchenView: View {
             Button("Cancel", role: .cancel) { deletingFood = nil }
         } message: { Text("Entries you already logged stay in your journal.") }
         .onAppear(perform: reload)
+        .onChange(of: sheet != nil) { _, open in viewModel.setDayHold("kitchen", open) }
         .onChange(of: query) { _, _ in reload() }
         .onChange(of: viewModel.foodsVersion) { _, _ in reload() }
         .onChange(of: viewModel.kitchenVersion) { _, _ in reload() }
@@ -190,27 +191,17 @@ struct FoodEditView: View {
     let food: NutritionFood
     @Environment(\.dismiss) private var dismiss
 
-    @State private var name = ""
-    @State private var servingLabel = ""
-    @State private var kcal = ""
-    @State private var protein = ""
-    @State private var carbs = ""
-    @State private var fat = ""
-    @State private var favourite = false
+    @State private var form = FoodEditForm()
     @State private var loaded = false
-
-    private var canSave: Bool {
-        !name.trimmingCharacters(in: .whitespaces).isEmpty && NutritionFormat.parse(kcal) != nil
-    }
 
     var body: some View {
         NavigationStack {
             Form {
                 Section {
-                    TextField("Name", text: $name).frame(minHeight: 44).accessibilityIdentifier("kitchen.edit.name")
-                    TextField("Serving (e.g. 1 cup)", text: $servingLabel).frame(minHeight: 44)
+                    TextField("Name", text: $form.name).frame(minHeight: 44).accessibilityIdentifier("kitchen.edit.name")
+                    TextField("Serving (e.g. 1 cup)", text: $form.servingLabel).frame(minHeight: 44)
                         .accessibilityIdentifier("kitchen.edit.serving")
-                    Toggle("Favourite", isOn: $favourite).tint(AppTheme.accent)
+                    Toggle("Favourite", isOn: $form.favourite).tint(AppTheme.accent)
                         .accessibilityIdentifier("kitchen.edit.favourite")
                 }
                 .listRowBackground(AppTheme.surface)
@@ -225,10 +216,10 @@ struct FoodEditView: View {
                     .listRowBackground(AppTheme.surface)
                 }
                 Section {
-                    NutritionField(title: "Calories", unit: "kcal", text: $kcal, id: "kitchen.edit.kcal")
-                    NutritionField(title: "Protein", unit: "g", text: $protein, id: "kitchen.edit.protein")
-                    NutritionField(title: "Carbs", unit: "g", text: $carbs, id: "kitchen.edit.carbs")
-                    NutritionField(title: "Fat", unit: "g", text: $fat, id: "kitchen.edit.fat")
+                    NutritionField(title: "Calories", unit: "kcal", text: $form.macros.kcal.text, id: "kitchen.edit.kcal")
+                    NutritionField(title: "Protein", unit: "g", text: $form.macros.protein.text, id: "kitchen.edit.protein")
+                    NutritionField(title: "Carbs", unit: "g", text: $form.macros.carbs.text, id: "kitchen.edit.carbs")
+                    NutritionField(title: "Fat", unit: "g", text: $form.macros.fat.text, id: "kitchen.edit.fat")
                 } header: { Text("Per serving") }
                 .listRowBackground(AppTheme.surface)
                 Section {
@@ -246,35 +237,20 @@ struct FoodEditView: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Save") { save() }.disabled(!canSave).accessibilityIdentifier("kitchen.edit.save")
+                    Button("Save") { save() }.disabled(!form.canSave).accessibilityIdentifier("kitchen.edit.save")
                 }
             }
             .onAppear {
                 guard !loaded else { return }
                 loaded = true
-                name = food.name
-                servingLabel = food.servingLabel
-                kcal = NutritionFormat.field(food.nutrients.kcal)
-                protein = NutritionFormat.field(food.nutrients.protein)
-                carbs = NutritionFormat.field(food.nutrients.carbs)
-                fat = NutritionFormat.field(food.nutrients.fat)
-                favourite = food.isFavorite
+                form = FoodEditForm(food)
             }
         }
         .keyboardDoneButton()
     }
 
     private func save() {
-        var updated = food
-        updated.name = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        let label = servingLabel.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !label.isEmpty { updated.servingLabel = label }
-        updated.nutrients.kcal = max(0, NutritionFormat.parse(kcal) ?? food.nutrients.kcal)
-        updated.nutrients.protein = max(0, NutritionFormat.parse(protein) ?? 0)
-        updated.nutrients.carbs = max(0, NutritionFormat.parse(carbs) ?? 0)
-        updated.nutrients.fat = max(0, NutritionFormat.parse(fat) ?? 0)
-        updated.isFavorite = favourite
-        viewModel.updateFood(updated)
+        viewModel.updateFood(form.applied(to: food))
         dismiss()
     }
 }

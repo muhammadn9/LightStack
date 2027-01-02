@@ -220,7 +220,14 @@ final class FakeRemote: RemoteWriting, RemoteReading, @unchecked Sendable {
     }
     func upsertRestDay(_ restDay: RestDay) async throws {
         try await record(.upsertRestDay, "")
-        locked { _restDays[restDay.id] = restDay }
+        // Server semantics: UNIQUE (user_id, date) with an upsert on that pair.
+        let day = RestDay.dayString(restDay.date)
+        locked {
+            for (key, row) in _restDays where row.userId == restDay.userId && RestDay.dayString(row.date) == day {
+                _restDays[key] = nil
+            }
+            _restDays[restDay.id] = restDay
+        }
     }
     func deleteRestDay(userId: UUID, date: Date) async throws {
         try await record(.deleteRestDay, "")

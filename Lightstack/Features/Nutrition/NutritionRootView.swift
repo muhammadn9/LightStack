@@ -41,10 +41,13 @@ struct NutritionRootView: View {
         .themedBackground()
         .onAppear {
             if viewModel == nil { viewModel = environment.makeNutritionViewModel() }
+            viewModel?.dayMayHaveChanged()
             autoShowSetupIfNeeded()
         }
+        .onDayMayHaveChanged { viewModel?.dayMayHaveChanged() }
         .onChange(of: side.side) { _, newSide in
             if newSide == .nutrition {
+                viewModel?.dayMayHaveChanged()
                 viewModel?.reload()
                 autoShowSetupIfNeeded()
             }

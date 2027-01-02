@@ -33,8 +33,6 @@ final class FormReplayController: ObservableObject {
     private var isScrubbing = false
     private var resumeAfterScrub = false
 
-    var hasVideo: Bool { player != nil }
-
     init(videoURL: URL?, track: PoseTrack) {
         self.track = track
         let trackEnd = track.frames.last?.time ?? 0

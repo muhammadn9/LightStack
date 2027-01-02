@@ -128,15 +128,17 @@ extension NutritionRepository {
         return kitchenCollection(id: collection.id)
     }
 
-    /// "Save this journal meal as a meal": one item per entry with that entry's servings. An entry whose food is
-    /// still saved points at that food; a quick add (or one whose food was deleted) first becomes a saved food
-    /// from the entry's own snapshot.
+    /// "Save this journal meal as a meal": one item per entry, with the servings of its food that the entry
+    /// stands for. An entry whose food is still saved points at that food; a quick add, one whose food was
+    /// deleted, or one logged in a unit the food no longer supports first becomes a saved food from the
+    /// entry's own snapshot.
     @discardableResult
     func saveMeal(userId: UUID, name: String, from entries: [FoodEntry]) -> KitchenCollection? {
         var lines: [PlateItem] = []
         for entry in entries where entry.userId == userId && entry.servings > 0 {
-            if let foodId = entry.foodId, let food = localStorage.fetchFood(id: foodId) {
-                lines.append(PlateItem(food: food, servings: entry.servings))
+            if let foodId = entry.foodId, let food = localStorage.fetchFood(id: foodId),
+               let servings = Self.servings(of: food, loggedAs: entry) {
+                lines.append(PlateItem(food: food, servings: servings))
             } else {
                 let snapshot = NutritionFood.make(userId: userId, name: entry.name, servingLabel: entry.servingLabel,
                                                   nutrients: entry.perServing, source: .quick, now: now())
@@ -144,6 +146,24 @@ extension NutritionRepository {
             }
         }
         return saveMeal(userId: userId, name: name, items: lines)
+    }
+
+    /// An entry logged as "150 g" counts units, not servings (see `NutritionViewModel.logMeasured`); this
+    /// converts it back. nil when the food can no longer be measured in that unit.
+    static func servings(of food: NutritionFood, loggedAs entry: FoodEntry) -> Double? {
+        let measurable = ServingUnitConverter.canonicalOrder.filter { $0 != .serving }
+        guard let unit = measurable.first(where: { $0.displayName == entry.servingLabel }) else { return entry.servings }
+        // A food whose own serving is labelled like a unit ("g"): the values tell which the entry holds,
+        // one serving or one unit.
+        if entry.servingLabel == food.servingLabel {
+            guard let perUnit = ServingUnitConverter.servings(amount: 1, unit: unit, for: food) else { return entry.servings }
+            func distance(_ values: NutrientValues) -> Double {
+                abs(values.kcal - entry.perServing.kcal) + abs(values.protein - entry.perServing.protein)
+                    + abs(values.carbs - entry.perServing.carbs) + abs(values.fat - entry.perServing.fat)
+            }
+            if distance(food.nutrients) <= distance(food.nutrients.scaled(by: perUnit)) { return entry.servings }
+        }
+        return ServingUnitConverter.servings(amount: entry.servings, unit: unit, for: food)
     }
 
     /// "Save this plate as a meal".

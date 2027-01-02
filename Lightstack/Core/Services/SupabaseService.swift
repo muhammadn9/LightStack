@@ -75,18 +75,6 @@ final class SupabaseService {
         // Postgres cascade delete will automatically remove the exercise's sets
     }
 
-    func fetchWorkoutsForUser(userId: UUID, limit: Int) async throws -> [Workout] {
-        let response: [Workout] = try await client
-            .from("workouts")
-            .select()
-            .eq("user_id", value: userId.uuidString)
-            .order("date", ascending: false)
-            .limit(limit)
-            .execute()
-            .value
-        return response
-    }
-
     // MARK: - Exercises
 
     func insertExercises(_ exercises: [Exercise]) async throws {
@@ -149,26 +137,6 @@ final class SupabaseService {
             .execute()
             .value
         return response
-    }
-
-    // MARK: - Streak
-
-    func fetchCurrentStreak(userId: UUID) async throws -> Int {
-        struct StreakResult: Decodable {
-            let currentStreak: Int
-
-            enum CodingKeys: String, CodingKey {
-                case currentStreak = "current_streak"
-            }
-        }
-        let response: [StreakResult] = try await client
-            .from("user_streaks")
-            .select()
-            .eq("user_id", value: userId.uuidString)
-            .limit(1)
-            .execute()
-            .value
-        return response.first?.currentStreak ?? 0
     }
 
     // MARK: - Month Plans

@@ -42,24 +42,6 @@ struct InkDivider: View {
     }
 }
 
-// MARK: - Notebook Binding Strip
-
-/// Formerly a spiral-bound binding strip — now removed visually.
-struct NotebookBindingStrip: View {
-    var body: some View {
-        Color.clear.frame(width: 0)
-    }
-}
-
-// MARK: - Corner Fold
-
-/// Formerly a corner-fold effect — now removed visually.
-struct CornerFold: View {
-    var body: some View {
-        EmptyView()
-    }
-}
-
 // MARK: - Set Number Circle
 
 /// Circle badge for set numbers. Filled when logged, outlined when pending.
@@ -130,47 +112,5 @@ struct RestTimerRing: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Rest timer")
         .accessibilityValue("\(Int(progress * 100)) percent remaining")
-    }
-}
-
-// MARK: - Ink Fill Bar
-
-/// 5px-height progress bar with no corner radius — ink-style fill.
-struct InkFillBar: View {
-    let progress: Double // 0.0 to 1.0
-
-    private var clamped: Double { min(max(progress, 0), 1) }
-
-    var body: some View {
-        Rectangle()
-            .fill(Color.clear)
-            .frame(height: 5)
-            .overlay(Rectangle().stroke(AppTheme.border, lineWidth: 1))
-            .background(alignment: .leading) {
-                // Scaling from the leading edge gives an exact proportional fill
-                // without reading geometry: the rectangle lays out at the bar's
-                // full width, then shrinks to `clamped` of it. `layoutPriority`
-                // cannot do this — it grants space by rank, not by fraction.
-                Rectangle()
-                    .fill(AppTheme.accent)
-                    .scaleEffect(x: clamped, anchor: .leading)
-            }
-            .accessibilityElement(children: .ignore)
-            .accessibilityValue("\(Int(clamped * 100)) percent")
-    }
-}
-
-// MARK: - Notebook Page Modifier
-
-/// Pass-through wrapper (binding strip and corner fold removed).
-struct NotebookPageModifier: ViewModifier {
-    func body(content: Content) -> some View {
-        content
-    }
-}
-
-extension View {
-    func notebookPage() -> some View {
-        modifier(NotebookPageModifier())
     }
 }

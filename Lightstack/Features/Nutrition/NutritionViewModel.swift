@@ -6,7 +6,9 @@ import SwiftUI
 @MainActor
 final class NutritionViewModel: ObservableObject {
 
-    @Published private(set) var date: Date = Date().startOfDay
+    @Published private(set) var date: Date
+    /// The day last seen; screens that follow midnight observe it.
+    @Published private(set) var today: Date
     @Published private(set) var summary: JournalDaySummary?
     @Published private(set) var waterEntries: [WaterEntry] = []
     @Published private(set) var trackers: [NutrientTracker] = []
@@ -30,6 +32,9 @@ final class NutritionViewModel: ObservableObject {
     @Published private(set) var aiState: AIEstimateState = .idle
 
     let repository: NutritionRepository
+    private var rollover: DayRollover
+    /// Screens with something open that must be saved to the day it was opened on.
+    private var dayHolds: Set<String> = []
     private let userIdProvider: () -> UUID?
     private let foodDatabase: OpenFoodFactsServicing?
     private let nutritionAI: NutritionAIServicing?
@@ -42,7 +47,11 @@ final class NutritionViewModel: ObservableObject {
     /// `foodDatabase` nil = no branded lookups (searches report an error state).
     init(repository: NutritionRepository, userIdProvider: @escaping () -> UUID?,
          foodDatabase: OpenFoodFactsServicing? = nil, nutritionAI: NutritionAIServicing? = nil,
-         brandedDebounce: TimeInterval = 0.4, trainingDay: TrainingDayProvider? = nil) {
+         brandedDebounce: TimeInterval = 0.4, trainingDay: TrainingDayProvider? = nil, now: Date = Date()) {
+        let rollover = DayRollover(now: now)
+        self.rollover = rollover
+        self.date = rollover.today
+        self.today = rollover.today
         self.trainingDay = trainingDay
         self.repository = repository
         self.userIdProvider = userIdProvider
@@ -118,19 +127,33 @@ final class NutritionViewModel: ObservableObject {
 
     func goToToday() { setDate(Date()) }
 
+    // MARK: - Midnight
+
+    /// The app became active, or the calendar day changed. A screen showing what was "today" follows to the
+    /// new day; one the user took to another day stays there. Waits while anything holds the day.
+    func dayMayHaveChanged(now: Date = Date()) {
+        guard dayHolds.isEmpty, let previous = rollover.advance(to: now) else { return }
+        today = rollover.today
+        date = DayRollover.follow(date, from: previous, to: today)
+        reload()
+    }
+
+    /// `held` while an add, edit or note flow is open, so what is being entered lands on the day that was
+    /// on screen. The last release applies a roll-over that came in the meantime.
+    func setDayHold(_ id: String, _ held: Bool, now: Date = Date()) {
+        if held {
+            dayHolds.insert(id)
+        } else if dayHolds.remove(id) != nil {
+            dayMayHaveChanged(now: now)
+        }
+    }
+
     // MARK: - Targets
 
     /// The target in force today (targets are edited from Goals and apply from today on).
     func currentTarget() -> NutritionTarget? {
         guard let userId else { return nil }
         return repository.target(userId: userId, on: Date())
-    }
-
-    func saveTarget(protein: Double, carbs: Double, fat: Double, kcalOverride: Double?) {
-        guard let userId else { return }
-        repository.setTarget(userId: userId, effectiveDate: Date(), protein: protein, carbs: carbs, fat: fat,
-                             kcalOverride: kcalOverride)
-        reload()
     }
 
     // MARK: - Setup and weekday plans
@@ -581,8 +604,9 @@ enum NutritionFormat {
 
     /// Up to one decimal, no trailing ".0".
     static func amount(_ v: Double) -> String {
-        let rounded = (v * 10).rounded() / 10
-        if rounded == rounded.rounded() { return String(Int(rounded)) }
+        let rounded = (v * 10).rounded() / 10 + 0   // + 0 turns -0.0 into 0, so no "-0"
+        // Formatted, not converted to Int: a huge typed value would trap.
+        if rounded == rounded.rounded() { return String(format: "%.0f", rounded) }
         return String(format: "%.1f", rounded)
     }
 

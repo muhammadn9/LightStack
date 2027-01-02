@@ -165,3 +165,35 @@ final class WorkoutImportParserTests: XCTestCase {
         XCTAssertEqual(try firstSet(json(exercises: ex(sets: set(r: "0"))))?.reps, 0)
     }
 }
+
+// MARK: - Huge numbers and kilograms
+
+extension WorkoutImportParserTests {
+
+    private func sets(_ json: String) throws -> [ImportedSet] {
+        let text = #"{"workouts":[{"date":"2026-01-05","exercises":[{"name":"Bench Press","sets":"# + json + "}]}]}"
+        return try WorkoutImportParser.parse(text).workouts.first?.exercises.first?.sets ?? []
+    }
+
+    func testHugeRepsOrWeightSkipTheSet() throws {
+        let parsed = try sets(#"[{"reps":1e30,"weight_lbs":100},{"reps":5,"weight_lbs":1e30},{"reps":3000000000},{"reps":5,"weight_lbs":100}]"#)
+        XCTAssertEqual(parsed, [ImportedSet(weightLbs: 100, reps: 5, rir: nil)])
+    }
+
+    func testHugeRirIsUnknown() throws {
+        let parsed = try sets(#"[{"reps":5,"weight_lbs":100,"rir":1e30},{"reps":5,"weight_lbs":100,"rir":-1e30}]"#)
+        XCTAssertEqual(parsed.map(\.rir), [nil, nil])
+        XCTAssertEqual(parsed.count, 2)
+    }
+
+    func testSetTextWithHugeRepsIsRejected() {
+        XCTAssertNil(WorkoutImportParser.parseSetText("50 x 3000000000"))
+    }
+
+    func testSetTextInKilogramsIsStoredAsPounds() {
+        XCTAssertEqual(WorkoutImportParser.parseSetText("50 kg x 5")?.weightLbs ?? 0, 50 * BodyWeightUnit.lbPerKg, accuracy: 0.001)
+        XCTAssertEqual(WorkoutImportParser.parseSetText("50kgs x 5 @ 2 rir")?.weightLbs ?? 0, 50 * BodyWeightUnit.lbPerKg, accuracy: 0.001)
+        XCTAssertEqual(WorkoutImportParser.parseSetText("50 lbs x 5")?.weightLbs, 50)
+        XCTAssertEqual(WorkoutImportParser.parseSetText("50 x 5")?.weightLbs, 50)
+    }
+}

@@ -112,8 +112,8 @@ enum ServingUnitConverter {
 
     /// Up to two decimals, trailing zeros removed ("150", "1.5", "0.33").
     static func format(_ value: Double) -> String {
-        let rounded = (value * 100).rounded() / 100
-        if rounded == rounded.rounded() { return String(Int(rounded)) }
+        let rounded = (value * 100).rounded() / 100 + 0   // + 0 turns -0.0 into 0, so no "-0"
+        if rounded == rounded.rounded() { return String(format: "%.0f", rounded) }
         var text = String(format: "%.2f", rounded)
         while text.hasSuffix("0") { text.removeLast() }
         if text.hasSuffix(".") { text.removeLast() }

@@ -65,13 +65,6 @@ final class NutritionRepository {
         resolvedTarget(userId: userId, on: date)
     }
 
-    func deleteTarget(id: UUID, userId: UUID) {
-        guard localStorage.fetchNutritionTargets(userId: userId).contains(where: { $0.id == id }) else { return }
-        localStorage.deleteNutritionTargets(ids: [id])
-        offlineQueueManager.submit(.deleteNutritionTarget, payload: DeleteNutritionRecordPayload(id: id))
-        offlineQueueManager.submitTombstones(.nutritionTarget, ids: [id])
-    }
-
     // MARK: - Foods
 
     /// Creates or updates a saved food (upsert by id). Logged entries keep their own snapshot.

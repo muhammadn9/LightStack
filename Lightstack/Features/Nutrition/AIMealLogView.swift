@@ -512,14 +512,11 @@ private struct AIItemEditSheet: View {
     @Environment(\.dismiss) private var dismiss
 
     @State private var name = ""
-    @State private var kcal = ""
-    @State private var protein = ""
-    @State private var carbs = ""
-    @State private var fat = ""
+    @State private var macros = EditableMacros()
     @State private var loaded = false
 
     private var canSave: Bool {
-        !name.trimmingCharacters(in: .whitespaces).isEmpty && NutritionFormat.parse(kcal) != nil
+        !name.trimmingCharacters(in: .whitespaces).isEmpty && macros.hasCalories
     }
 
     var body: some View {
@@ -530,10 +527,10 @@ private struct AIItemEditSheet: View {
                 }
                 .listRowBackground(AppTheme.surface)
                 Section {
-                    NutritionField(title: "Calories", unit: "kcal", text: $kcal, id: "ai.edit.kcal")
-                    NutritionField(title: "Protein", unit: "g", text: $protein, id: "ai.edit.protein")
-                    NutritionField(title: "Carbs", unit: "g", text: $carbs, id: "ai.edit.carbs")
-                    NutritionField(title: "Fat", unit: "g", text: $fat, id: "ai.edit.fat")
+                    NutritionField(title: "Calories", unit: "kcal", text: $macros.kcal.text, id: "ai.edit.kcal")
+                    NutritionField(title: "Protein", unit: "g", text: $macros.protein.text, id: "ai.edit.protein")
+                    NutritionField(title: "Carbs", unit: "g", text: $macros.carbs.text, id: "ai.edit.carbs")
+                    NutritionField(title: "Fat", unit: "g", text: $macros.fat.text, id: "ai.edit.fat")
                 } header: { Text("Full item (\(item.servingLabel))") }
                 .listRowBackground(AppTheme.surface)
             }
@@ -550,10 +547,7 @@ private struct AIItemEditSheet: View {
                 guard !loaded else { return }
                 loaded = true
                 name = item.name
-                kcal = NutritionFormat.field(item.fullItem.kcal)
-                protein = NutritionFormat.field(item.fullItem.protein)
-                carbs = NutritionFormat.field(item.fullItem.carbs)
-                fat = NutritionFormat.field(item.fullItem.fat)
+                macros = EditableMacros(item.fullItem)
             }
         }
         .keyboardDoneButton()
@@ -561,10 +555,7 @@ private struct AIItemEditSheet: View {
 
     private func save() {
         item.name = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        item.fullItem.kcal = max(0, NutritionFormat.parse(kcal) ?? item.fullItem.kcal)
-        item.fullItem.protein = max(0, NutritionFormat.parse(protein) ?? 0)
-        item.fullItem.carbs = max(0, NutritionFormat.parse(carbs) ?? 0)
-        item.fullItem.fat = max(0, NutritionFormat.parse(fat) ?? 0)
+        item.fullItem = macros.applied(to: item.fullItem)
         dismiss()
     }
 }

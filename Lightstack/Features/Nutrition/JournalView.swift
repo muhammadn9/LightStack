@@ -140,6 +140,12 @@ struct JournalView: View {
             Button("Cancel", role: .cancel) { savingAsMeal = nil }
         } message: { Text("Saves everything in this meal to your Kitchen.") }
         .onAppear { viewModel.reload() }
+        .onChange(of: hasOpenFlow) { _, open in viewModel.setDayHold("journal", open) }
+    }
+
+    /// Something that saves to the selected day is open, so the day must not change under it.
+    private var hasOpenFlow: Bool {
+        sheet != nil || pendingSheet != nil || !path.isEmpty || savingAsMeal != nil
     }
 
     /// Swaps one sheet for another once the first has finished dismissing.
@@ -321,7 +327,7 @@ struct JournalView: View {
             if let goal { primary = NutritionFormat.whole(abs(goal - value)); secondary = goal - value < 0 ? "over" : "left" }
             else { primary = NutritionFormat.whole(value); secondary = "no goal" }
         case 2:
-            primary = goal != nil ? "\(Int((progress * 100).rounded()))%" : "–"
+            primary = goal != nil ? "\(NutritionFormat.amount((progress * 100).rounded()))%" : "–"
             secondary = goal != nil ? "of goal" : "no goal"
         default:
             primary = NutritionFormat.whole(value)
@@ -837,9 +843,15 @@ private struct JournalNoteCard: View {
                 if !Task.isCancelled { commit() }
             }
         }
-        .onChange(of: focused) { _, isFocused in if !isFocused { commit() } }
+        .onChange(of: focused) { _, isFocused in
+            if !isFocused { commit() }
+            viewModel.setDayHold("journal.note", isFocused)
+        }
         .onChange(of: scenePhase) { _, phase in if phase != .active { commit() } }
-        .onDisappear { commit() }
+        .onDisappear {
+            commit()
+            viewModel.setDayHold("journal.note", false)
+        }
     }
 
     private func commit() {

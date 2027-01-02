@@ -597,7 +597,14 @@ actor OfflineQueueManager {
             // A fresh summary for a type revives it: a still-queued delete must not wipe it.
             removePendingSummaryDeletes(of: model.workoutType, owner: owner, before: sequence)
         }
-        append(type, data: data, recordKey: recordKey, sequence: sequence, owner: owner)
+        let id = append(type, data: data, recordKey: recordKey, sequence: sequence, owner: owner)
+        // A delete (or a re-marked rest day) can make older operations moot; any other write
+        // can only be moot itself (it arrived after a delete made later).
+        if Self.supersedingTypes.contains(type) {
+            purgeSupersededByNewDelete(owner: owner)
+        } else {
+            purgeSuperseded(only: id)
+        }
         saveQueue()
         if flush { await flushSoon() }
     }
@@ -620,16 +627,10 @@ actor OfflineQueueManager {
     private func enqueueDeleteContextSummaries(types: [String], sequence: Int64) async {
         let owner = await ownerProvider()
         loadIfNeeded()
-        let doomed = Set(types)
-        // Earlier-sequenced upserts for these types would resurrect the rows: drop them.
-        queue.removeAll { op in
-            guard op.type == .upsertContextSummary, op.ownerUserId == owner, op.id != executingId,
-                  op.sequence < sequence,
-                  let model = try? decoder.decode(AIContextSummary.self, from: op.payload) else { return false }
-            return doomed.contains(model.workoutType)
-        }
         if let data = try? encoder.encode(DeleteContextSummariesPayload(workoutTypes: types)) {
             append(.deleteContextSummaries, data: data, recordKey: nil, sequence: sequence, owner: owner)
+            // Earlier-sequenced upserts for these types would resurrect the rows: drop them.
+            purgeSupersededByNewDelete(owner: owner)
         } else {
             sequencer.markArrived(sequence)
         }
@@ -640,7 +641,8 @@ actor OfflineQueueManager {
     /// Adds the operation, or swaps the payload of a pending one for the same record
     /// (the higher sequence wins). Deletes and inserts are never merged: only an
     /// operation of the same type can absorb it.
-    private func append(_ type: QueuedOperationType, data: Data, recordKey: String?, sequence: Int64, owner: UUID?) {
+    @discardableResult
+    private func append(_ type: QueuedOperationType, data: Data, recordKey: String?, sequence: Int64, owner: UUID?) -> String {
         defer { sequencer.markArrived(sequence); notifyChanged() }
         if let key = recordKey,
            let idx = queue.firstIndex(where: {
@@ -656,12 +658,14 @@ actor OfflineQueueManager {
                 queue[idx].lastErrorCode = nil
                 queue[idx].lastErrorMessage = nil
             }
-            return
+            return queue[idx].id
         }
-        queue.append(QueuedOperation(
+        let op = QueuedOperation(
             type: type, payload: data, ownerUserId: owner, enqueuedAt: now(),
             sequence: sequence, recordKey: recordKey
-        ))
+        )
+        queue.append(op)
+        return op.id
     }
 
     private func enqueueTombstone(entity: TombstoneEntity, ids: [UUID], deletedAt: Date, sequence: Int64) async {
@@ -675,6 +679,7 @@ actor OfflineQueueManager {
         }
         loadIfNeeded()
         append(.insertTombstone, data: data, recordKey: nil, sequence: sequence, owner: owner)
+        purgeSupersededByNewDelete(owner: owner)
         saveQueue()
         await flushSoon()
     }
@@ -699,28 +704,13 @@ actor OfflineQueueManager {
         let owner = await ownerProvider()
         loadIfNeeded()
 
-        var staleExerciseIds = Set<UUID>()
         queue.removeAll { op in
-            guard op.sequence < seq, op.id != executingId else { return false }
-            switch op.type {
-            case .insertExercises:
-                guard let models = try? decoder.decode([Exercise].self, from: op.payload),
-                      models.contains(where: { $0.workoutId == workoutId }) else { return false }
-                models.forEach { staleExerciseIds.insert($0.id) }
-                return true
-            case .deleteExercises:
-                guard let model = try? decoder.decode(DeleteExercisesPayload.self, from: op.payload) else { return false }
-                return model.workoutId == workoutId
-            default:
-                return false
-            }
-        }
-        queue.removeAll { op in
-            guard op.type == .insertSet, op.sequence < seq, op.id != executingId,
-                  let model = try? decoder.decode(WorkoutSet.self, from: op.payload) else { return false }
-            return staleExerciseIds.contains(model.exerciseId)
+            guard op.type == .deleteExercises, op.ownerUserId == owner, op.sequence < seq, op.id != executingId,
+                  let model = try? decoder.decode(DeleteExercisesPayload.self, from: op.payload) else { return false }
+            return model.workoutId == workoutId
         }
         append(.deleteExercises, data: data, recordKey: nil, sequence: seq, owner: owner)
+        purgeSupersededByNewDelete(owner: owner)
         saveQueue()
         await flushSoon()
     }
@@ -754,6 +744,7 @@ actor OfflineQueueManager {
         }
         guard !revived.isEmpty else { return }
         queue.append(contentsOf: revived)
+        purgeSuperseded()
         saveQueue()
         saveFailed()
         Self.logger.info("retryFailed revived \(revived.count) operations")
@@ -786,6 +777,7 @@ actor OfflineQueueManager {
         }
         guard !revived.isEmpty else { return 0 }
         queue.append(contentsOf: revived)
+        purgeSuperseded()
         saveQueue()
         saveFailed()
         Self.logger.info("revived \(revived.count) dead-lettered operations")
@@ -998,98 +990,182 @@ actor OfflineQueueManager {
         var weighIns = Set<UUID>()
     }
 
-    /// Drops the owner's pending UPSERT operations for records that were deleted elsewhere, so they
-    /// cannot recreate a stray cloud row. Deletes and tombstones stay queued. Batched payloads
-    /// (exercises, planned sessions) lose only the deleted members. Returns operations dropped or trimmed.
+    /// Drops the owner's pending UPSERT operations (queued or dead-lettered) for records that were
+    /// deleted elsewhere, so they cannot recreate a stray cloud row. Deletes and tombstones stay queued.
+    /// Batched payloads (exercises, planned sessions) lose only the deleted members.
+    /// Returns operations dropped or trimmed.
     @discardableResult
     func discardPendingUpserts(for owner: UUID, deleted: DeletedRecords) -> Int {
         loadIfNeeded()
-        var changed = 0
-        var deletedExercises = deleted.exercises
-        var keep: [QueuedOperation] = []
-
-        // Exercises first: sets of a dropped exercise go with it.
-        var pass: [QueuedOperation] = []
-        for var op in queue {
-            guard op.ownerUserId == owner, op.id != executingId else { pass.append(op); continue }
-            if op.type == .insertExercises, let models = try? decoder.decode([Exercise].self, from: op.payload) {
-                let kept = models.filter { !deleted.exercises.contains($0.id) && !deleted.workouts.contains($0.workoutId) }
-                models.filter { !kept.map(\.id).contains($0.id) }.forEach { deletedExercises.insert($0.id) }
-                if kept.count != models.count {
-                    changed += 1
-                    if kept.isEmpty { continue }
-                    if let data = try? encoder.encode(kept) { op.payload = data }
-                }
-            }
-            pass.append(op)
+        var deletions = Deletions()
+        let everything: [(TombstoneEntity, Set<UUID>)] = [
+            (.workout, deleted.workouts), (.exercise, deleted.exercises), (.set, deleted.sets),
+            (.monthPlan, deleted.monthPlans), (.plannedSession, deleted.plannedSessions), (.restDay, deleted.restDays),
+            (.nutritionTarget, deleted.nutritionTargets), (.food, deleted.foods), (.foodEntry, deleted.foodEntries),
+            (.waterEntry, deleted.waterEntries), (.foodCollection, deleted.foodCollections),
+            (.foodCollectionItem, deleted.foodCollectionItems), (.weighIn, deleted.weighIns)
+        ]
+        for (entity, ids) in everything {
+            ids.forEach { deletions.note(entity, $0, .always) }
         }
-        for var op in pass {
-            guard op.ownerUserId == owner, op.id != executingId else { keep.append(op); continue }
-            switch op.type {
-            case .insertWorkout, .updateWorkout:
-                if let m = try? decoder.decode(Workout.self, from: op.payload), deleted.workouts.contains(m.id) { changed += 1; continue }
-            case .insertSet:
-                if let m = try? decoder.decode(WorkoutSet.self, from: op.payload),
-                   deleted.sets.contains(m.id) || deletedExercises.contains(m.exerciseId) { changed += 1; continue }
-            case .renameExercises:
-                if let m = try? decoder.decode(RenameExercisesPayload.self, from: op.payload) {
-                    let kept = m.ids.filter { !deletedExercises.contains($0) }
-                    if kept.count != m.ids.count {
-                        changed += 1
-                        if kept.isEmpty { continue }
-                        if let data = try? encoder.encode(RenameExercisesPayload(ids: kept, name: m.name)) { op.payload = data }
-                    }
-                }
-            case .insertMonthPlan:
-                if let m = try? decoder.decode(MonthPlan.self, from: op.payload), deleted.monthPlans.contains(m.id) { changed += 1; continue }
-            case .insertPlannedSessions:
-                if let models = try? decoder.decode([PlannedSession].self, from: op.payload) {
-                    let kept = models.filter { !deleted.plannedSessions.contains($0.id) && !deleted.monthPlans.contains($0.monthPlanId) }
-                    if kept.count != models.count {
-                        changed += 1
-                        if kept.isEmpty { continue }
-                        if let data = try? encoder.encode(kept) { op.payload = data }
-                    }
-                }
-            case .updatePlannedSession:
-                if let m = try? decoder.decode(PlannedSession.self, from: op.payload),
-                   deleted.plannedSessions.contains(m.id) || deleted.monthPlans.contains(m.monthPlanId) { changed += 1; continue }
-            case .upsertRestDay:
-                if let m = try? decoder.decode(RestDay.self, from: op.payload), deleted.restDays.contains(m.id) { changed += 1; continue }
-            case .upsertNutritionTarget:
-                if let m = try? decoder.decode(NutritionTarget.self, from: op.payload), deleted.nutritionTargets.contains(m.id) { changed += 1; continue }
-            case .upsertFood:
-                if let m = try? decoder.decode(NutritionFood.self, from: op.payload), deleted.foods.contains(m.id) { changed += 1; continue }
-            case .upsertFoodEntry:
-                if var m = try? decoder.decode(FoodEntry.self, from: op.payload) {
-                    if deleted.foodEntries.contains(m.id) { changed += 1; continue }
-                    // The food was deleted elsewhere (the cloud nulls the reference): don't send a dangling food_id.
-                    if let foodId = m.foodId, deleted.foods.contains(foodId) {
-                        m.foodId = nil
-                        if let data = try? encoder.encode(m) { op.payload = data; changed += 1 }
-                    }
-                }
-            case .upsertWaterEntry:
-                if let m = try? decoder.decode(WaterEntry.self, from: op.payload), deleted.waterEntries.contains(m.id) { changed += 1; continue }
-            case .upsertWeighIn:
-                if let m = try? decoder.decode(WeighIn.self, from: op.payload), deleted.weighIns.contains(m.id) { changed += 1; continue }
-            case .upsertFoodCollection:
-                if let m = try? decoder.decode(FoodCollection.self, from: op.payload), deleted.foodCollections.contains(m.id) { changed += 1; continue }
-            case .upsertFoodCollectionItem:
-                if let m = try? decoder.decode(FoodCollectionItem.self, from: op.payload),
-                   deleted.foodCollectionItems.contains(m.id) || deleted.foodCollections.contains(m.collectionId)
-                    || deleted.foods.contains(m.foodId) { changed += 1; continue }
-            default:
-                break
-            }
-            keep.append(op)
-        }
+        let changed = strip([owner: deletions], only: nil)
         if changed > 0 {
-            queue = keep
-            saveQueue()
             Self.logger.info("discarded \(changed) pending upserts for records deleted elsewhere")
         }
         return changed
+    }
+
+    // MARK: - Superseded writes
+
+    /// Operation types whose arrival can make older operations moot.
+    private static let supersedingTypes: Set<QueuedOperationType> = [
+        .deleteWorkout, .deleteSet, .deleteExercise, .deleteExercises, .deleteMonthPlan, .deleteRestDay,
+        .upsertRestDay, .deletePersonalRecords, .deleteContextSummaries, .deleteNutritionTarget, .deleteFood,
+        .deleteFoodEntry, .deleteWaterEntry, .deleteWeighIn, .deleteFoodCollection, .deleteFoodCollectionItem,
+        .insertTombstone
+    ]
+
+    private func purgeSupersededByNewDelete(owner: UUID?) {
+        // Entries from before operations carried an owner must be matchable.
+        if let owner { adoptLegacyOperations(for: owner) }
+        purgeSuperseded()
+    }
+
+    /// Drops every pending write that a later delete of the same owner makes moot, from the queue and
+    /// the dead-letter list, so a retry or revival cannot bring a deleted record back. The operation
+    /// being uploaded is left alone. `only` limits which operation is examined.
+    private func purgeSuperseded(only: String? = nil) {
+        var deletions: [UUID?: Deletions] = [:]
+        for (position, op) in (queue + failed).enumerated() where Self.supersedingTypes.contains(op.type) {
+            deletions[op.ownerUserId, default: Deletions()].absorb(
+                op, Mark(sequence: op.sequence, enqueuedAt: op.enqueuedAt, position: position), decoder
+            )
+        }
+        guard !deletions.isEmpty else { return }
+        let changed = strip(deletions, only: only)
+        if changed > 0 { Self.logger.info("dropped \(changed) operations superseded by a delete") }
+    }
+
+    /// Applies `deletions` to both lists and saves what changed. Returns operations dropped or trimmed.
+    private func strip(_ deletions: [UUID?: Deletions], only: String?) -> Int {
+        var deletions = deletions
+        var positions: [String: Int] = [:]
+        for (position, op) in (queue + failed).enumerated() { positions[op.id] = position }
+        var queueChanges = 0, failedChanges = 0
+
+        func apply(to list: [QueuedOperation], exercisePass: Bool, changes: inout Int) -> [QueuedOperation] {
+            list.compactMap { op in
+                guard op.id != executingId, only == nil || op.id == only,
+                      (op.type == .insertExercises) == exercisePass,
+                      var mine = deletions[op.ownerUserId] else { return op }
+                let mark = Mark(sequence: op.sequence, enqueuedAt: op.enqueuedAt, position: positions[op.id] ?? 0)
+                let result = surviving(op, mark, &mine)
+                deletions[op.ownerUserId] = mine
+                if result?.payload != op.payload { changes += 1 }
+                return result
+            }
+        }
+
+        // Exercises first: sets of a dropped exercise go with it.
+        for exercisePass in [true, false] {
+            queue = apply(to: queue, exercisePass: exercisePass, changes: &queueChanges)
+            failed = apply(to: failed, exercisePass: exercisePass, changes: &failedChanges)
+        }
+        if queueChanges > 0 { saveQueue() }
+        if failedChanges > 0 { saveFailed() }
+        if queueChanges + failedChanges > 0 { notifyChanged() }
+        return queueChanges + failedChanges
+    }
+
+    /// What is left of one operation after `deletions`: nil when nothing is, a trimmed copy for a batch
+    /// that lost members. Only deletes made after the operation (`mark`) count.
+    private func surviving(_ op: QueuedOperation, _ mark: Mark, _ deletions: inout Deletions) -> QueuedOperation? {
+        func decoded<T: Decodable>(_ type: T.Type) -> T? { try? decoder.decode(type, from: op.payload) }
+        func gone(_ entity: TombstoneEntity, _ id: UUID) -> Bool { deletions.deletion(entity, id, after: mark) != nil }
+        func replacing<T: Encodable>(_ payload: T) -> QueuedOperation {
+            var copy = op
+            if let data = try? encoder.encode(payload) { copy.payload = data }
+            return copy
+        }
+
+        switch op.type {
+        case .insertWorkout, .updateWorkout:
+            if let m = decoded(Workout.self), gone(.workout, m.id) { return nil }
+        case .insertExercises:
+            guard let models = decoded([Exercise].self) else { break }
+            let kept = models.filter { model in
+                let cause = deletions.deletion(.exercise, model.id, after: mark)
+                    ?? deletions.deletion(.workout, model.workoutId, after: mark)
+                    ?? deletions.clearedWorkouts[model.workoutId].flatMap { mark < $0 ? $0 : nil }
+                guard let cause else { return true }
+                deletions.note(.exercise, model.id, cause)
+                return false
+            }
+            if kept.count != models.count { return kept.isEmpty ? nil : replacing(kept) }
+        case .insertSet:
+            if let m = decoded(WorkoutSet.self), gone(.set, m.id) || gone(.exercise, m.exerciseId) { return nil }
+        case .renameExercises:
+            guard let m = decoded(RenameExercisesPayload.self) else { break }
+            let kept = m.ids.filter { !gone(.exercise, $0) }
+            if kept.count != m.ids.count {
+                return kept.isEmpty ? nil : replacing(RenameExercisesPayload(ids: kept, name: m.name))
+            }
+        case .insertPersonalRecord:
+            if let m = decoded(PersonalRecord.self),
+               gone(.personalRecord, m.id) || deletions.recordDeletes.contains(where: { $0.removes(m, after: mark) }) {
+                return nil
+            }
+        case .upsertContextSummary:
+            if let m = decoded(AIContextSummary.self), let deleted = deletions.contextTypes[m.workoutType],
+               mark < deleted { return nil }
+        case .insertMonthPlan:
+            if let m = decoded(MonthPlan.self), gone(.monthPlan, m.id) { return nil }
+        case .insertPlannedSessions:
+            guard let models = decoded([PlannedSession].self) else { break }
+            let kept = models.filter { !gone(.plannedSession, $0.id) && !gone(.monthPlan, $0.monthPlanId) }
+            if kept.count != models.count { return kept.isEmpty ? nil : replacing(kept) }
+        case .updatePlannedSession:
+            if let m = decoded(PlannedSession.self), gone(.plannedSession, m.id) || gone(.monthPlan, m.monthPlanId) {
+                return nil
+            }
+        case .upsertRestDay:
+            // The cloud holds one row per (user, day), so only the last thing done to a day matters.
+            if let m = decoded(RestDay.self) {
+                let day = RestDay.dayString(m.date)
+                let later = [deletions.restDayDeletes[day], deletions.restDayUpserts[day]].compactMap { $0 }
+                if gone(.restDay, m.id) || later.contains(where: { mark < $0 }) { return nil }
+            }
+        case .deleteRestDay:
+            // It deletes by day: left queued it would wipe the row written by a later re-mark.
+            if let m = decoded(DeleteRestDayPayload.self),
+               let upsert = deletions.restDayUpserts[RestDay.dayString(m.date)], mark < upsert { return nil }
+        case .upsertNutritionTarget:
+            if let m = decoded(NutritionTarget.self), gone(.nutritionTarget, m.id) { return nil }
+        case .upsertFood:
+            if let m = decoded(NutritionFood.self), gone(.food, m.id) { return nil }
+        case .upsertFoodEntry:
+            guard var m = decoded(FoodEntry.self) else { break }
+            if gone(.foodEntry, m.id) { return nil }
+            // The food was deleted (the cloud nulls the reference): don't send a dangling food_id.
+            if let foodId = m.foodId, gone(.food, foodId) {
+                m.foodId = nil
+                return replacing(m)
+            }
+        case .upsertWaterEntry:
+            if let m = decoded(WaterEntry.self), gone(.waterEntry, m.id) { return nil }
+        case .upsertWeighIn:
+            if let m = decoded(WeighIn.self), gone(.weighIn, m.id) { return nil }
+        case .upsertFoodCollection:
+            if let m = decoded(FoodCollection.self), gone(.foodCollection, m.id) { return nil }
+        case .upsertFoodCollectionItem:
+            if let m = decoded(FoodCollectionItem.self),
+               gone(.foodCollectionItem, m.id) || gone(.foodCollection, m.collectionId) || gone(.food, m.foodId) {
+                return nil
+            }
+        default:
+            break
+        }
+        return op
     }
 
     /// Which records the user's still-unuploaded operations (queued or dead-lettered) touch.
@@ -1185,6 +1261,10 @@ actor OfflineQueueManager {
                 let cls = SyncErrorClassifier.classify(error, opType: current.type)
                 let code = SyncErrorClassifier.errorCode(for: error)
                 Self.logger.info("op \(current.type.rawValue, privacy: .public) failed: \(String(describing: cls), privacy: .public) code=\(code, privacy: .public)")
+                // A delete may have arrived while this was uploading: then it must not be tried again
+                // (the branches below find nothing to reschedule).
+                executingId = nil
+                purgeSuperseded(only: current.id)
                 switch cls {
                 case .alreadyApplied:
                     removeFromQueue(id: current.id)
@@ -1544,6 +1624,8 @@ actor OfflineQueueManager {
         if !defaults.bool(forKey: Self.migrationDoneKey) {
             defaults.set(true, forKey: Self.migrationDoneKey)
         }
+        // The app may have stopped between a write and the delete that supersedes it.
+        purgeSuperseded()
     }
 
     private func readOperations(at url: URL, label: String) -> [QueuedOperation] {
@@ -1613,6 +1695,96 @@ actor OfflineQueueManager {
             try data.write(to: url, options: .atomic)
         } catch {
             Self.logger.error("failed to persist \(label, privacy: .public) (\(ops.count) ops)")
+        }
+    }
+}
+
+// MARK: - Deletions
+
+/// Where an operation stands in the order the app made its changes. `enqueuedAt` and `position`
+/// only matter for legacy operations, which all carry sequence 0.
+private struct Mark: Comparable {
+    let sequence: Int64
+    let enqueuedAt: Date
+    let position: Int
+
+    /// Later than every operation (deletions reported by the cloud).
+    static let always = Mark(sequence: .max, enqueuedAt: .distantFuture, position: .max)
+
+    static func < (a: Mark, b: Mark) -> Bool {
+        (a.sequence, a.enqueuedAt, a.position) < (b.sequence, b.enqueuedAt, b.position)
+    }
+}
+
+private struct RecordDelete {
+    let payload: DeletePersonalRecordsPayload
+    let mark: Mark
+
+    /// The same rows the server delete removes.
+    func removes(_ record: PersonalRecord, after other: Mark) -> Bool {
+        other < mark && record.exerciseName == payload.exerciseName && record.id != payload.keepId
+            && record.createdAt <= payload.cutoff
+    }
+}
+
+/// What one user has deleted, each with the latest point it was deleted at.
+private struct Deletions {
+    private var ids: [TombstoneEntity: [UUID: Mark]] = [:]
+    /// Workouts whose exercise list was cleared (a workout replace).
+    var clearedWorkouts: [UUID: Mark] = [:]
+    var contextTypes: [String: Mark] = [:]
+    var restDayDeletes: [String: Mark] = [:]
+    var restDayUpserts: [String: Mark] = [:]
+    var recordDeletes: [RecordDelete] = []
+
+    func deletion(_ entity: TombstoneEntity, _ id: UUID, after mark: Mark) -> Mark? {
+        ids[entity]?[id].flatMap { mark < $0 ? $0 : nil }
+    }
+
+    mutating func note(_ entity: TombstoneEntity, _ id: UUID, _ mark: Mark) {
+        ids[entity, default: [:]][id] = max(ids[entity]?[id] ?? mark, mark)
+    }
+
+    mutating func absorb(_ op: QueuedOperation, _ mark: Mark, _ decoder: JSONDecoder) {
+        func decoded<T: Decodable>(_ type: T.Type) -> T? { try? decoder.decode(type, from: op.payload) }
+        func record(_ entity: TombstoneEntity) {
+            if let m = decoded(DeleteNutritionRecordPayload.self) { note(entity, m.id, mark) }
+        }
+        func latest<Key>(_ key: Key, in marks: inout [Key: Mark]) { marks[key] = max(marks[key] ?? mark, mark) }
+
+        switch op.type {
+        case .deleteWorkout: if let m = decoded(Workout.self) { note(.workout, m.id, mark) }
+        case .deleteSet: if let m = decoded(WorkoutSet.self) { note(.set, m.id, mark) }
+        case .deleteExercise: if let m = decoded(DeleteExercisePayload.self) { note(.exercise, m.exerciseId, mark) }
+        case .deleteExercises:
+            if let m = decoded(DeleteExercisesPayload.self) { latest(m.workoutId, in: &clearedWorkouts) }
+        case .deleteMonthPlan: if let m = decoded(DeleteMonthPlanPayload.self) { note(.monthPlan, m.planId, mark) }
+        case .deleteRestDay:
+            if let m = decoded(DeleteRestDayPayload.self) {
+                note(.restDay, m.id, mark)
+                latest(RestDay.dayString(m.date), in: &restDayDeletes)
+            }
+        case .upsertRestDay:
+            if let m = decoded(RestDay.self) { latest(RestDay.dayString(m.date), in: &restDayUpserts) }
+        case .deletePersonalRecords:
+            if let m = decoded(DeletePersonalRecordsPayload.self) {
+                recordDeletes.append(RecordDelete(payload: m, mark: mark))
+            }
+        case .deleteContextSummaries:
+            if let m = decoded(DeleteContextSummariesPayload.self) {
+                m.workoutTypes.forEach { latest($0, in: &contextTypes) }
+            }
+        case .deleteNutritionTarget: record(.nutritionTarget)
+        case .deleteFood: record(.food)
+        case .deleteFoodEntry: record(.foodEntry)
+        case .deleteWaterEntry: record(.waterEntry)
+        case .deleteWeighIn: record(.weighIn)
+        case .deleteFoodCollection: record(.foodCollection)
+        case .deleteFoodCollectionItem: record(.foodCollectionItem)
+        case .insertTombstone:
+            if let m = decoded(TombstonePayload.self) { m.recordIds.forEach { note(m.entity, $0, mark) } }
+        default:
+            break
         }
     }
 }

@@ -133,10 +133,6 @@ final class SyncRestoreService {
             || !storage.fetchFoodCollections(userId: userId).isEmpty
     }
 
-    func forgetLastRestore(userId: UUID) {
-        defaults.removeObject(forKey: lastRestoreKey(userId))
-    }
-
     // MARK: - Profile (first step, also used by onboarding)
 
     /// Fetches the cloud profile and saves it locally (no upload). Throws if the cloud can't

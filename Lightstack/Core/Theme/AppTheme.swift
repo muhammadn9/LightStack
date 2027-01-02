@@ -32,7 +32,6 @@ enum AppTheme {
     static let success      = Color(.systemGreen)
     static let warning      = Color(.systemOrange)
     static let destructive  = Color(.systemRed)
-    static let streakFlame  = Color(.systemOrange)
 
     // MARK: - Gradients
 
@@ -47,18 +46,10 @@ enum AppTheme {
         startPoint: .top, endPoint: .bottom
     )
 
-    static let successGradient = accentGradient
-
-    /// Success-action buttons (e.g. "Analyse Form") — same solid accent.
-    static let successActionGradient = accentGradient
-
     // MARK: - Notebook-specific Colors
 
-    static let bindingStrip    = AppTheme.surface
     static let bindingHole     = Color(.tertiaryLabel)
-    static let cornerFold      = Color.clear
     static let timerTrack      = AppTheme.surfaceElevated
-    static let textHand        = AppTheme.textSecondary
     static let prStamp         = Color(hex: 0xB91C1C)
 
     /// App icon mark colours (fixed in both appearances, like the icon itself).
@@ -127,20 +118,6 @@ enum AppTheme {
     static func plexMono(_ size: CGFloat, weight: Font.Weight = .regular) -> Font {
         .system(textStyle(for: size), design: .rounded, weight: weight)
     }
-
-    // MARK: - UIFont versions (for UIKit appearance APIs)
-
-    static func uiPlayfairBoldItalic(_ size: CGFloat) -> UIFont {
-        .systemFont(ofSize: size, weight: .bold)
-    }
-
-    static func uiCaveat(_ size: CGFloat) -> UIFont {
-        .systemFont(ofSize: size)
-    }
-
-    static func uiPlexMono(_ size: CGFloat) -> UIFont {
-        .monospacedDigitSystemFont(ofSize: size, weight: .regular)
-    }
 }
 
 // MARK: - Color Hex Extensions
@@ -204,12 +181,6 @@ struct ScaledSymbol: ViewModifier {
     }
 }
 
-struct AccentGradientBackground: ViewModifier {
-    func body(content: Content) -> some View {
-        content.background(AppTheme.accentGradient)
-    }
-}
-
 /// Full-screen background — system grouped background.
 struct ThemedBackground: ViewModifier {
     func body(content: Content) -> some View {
@@ -226,39 +197,6 @@ struct NotebookSectionHeader: ViewModifier {
         content
             .font(.subheadline.weight(.semibold))
             .foregroundStyle(AppTheme.textSecondary)
-    }
-}
-
-// MARK: - Ink Dot Rating
-
-/// Filled ink-dot rating control (replaces slider for energy level).
-struct InkDotRating: View {
-    let value: Int
-    let max: Int
-    let onChange: (Int) -> Void
-
-    var body: some View {
-        HStack(spacing: 8) {
-            ForEach(1...max, id: \.self) { i in
-                Button(action: { onChange(i) }) {
-                    Circle()
-                        .fill(i <= value ? AppTheme.accent : Color.clear)
-                        .frame(width: 14, height: 14)
-                        .overlay(Circle().stroke(AppTheme.accent.opacity(0.6), lineWidth: 1.5))
-                }
-                .buttonStyle(.plain)
-            }
-        }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Rating")
-        .accessibilityValue("\(value) out of \(max)")
-        .accessibilityAdjustableAction { direction in
-            switch direction {
-            case .increment: if value < max { onChange(value + 1) }
-            case .decrement: if value > 1   { onChange(value - 1) }
-            @unknown default: break
-            }
-        }
     }
 }
 
@@ -318,19 +256,10 @@ extension View {
         lsCard(PlainCardStyle())
     }
 
-    /// Deprecated shim — prefer `.lsCard()` with `.lsCardStyle(AccentedCardStyle())`.
-    func glowingCard() -> some View {
-        lsCard(AccentedCardStyle())
-    }
-
     /// Sizes a large decorative SF Symbol so it scales with Dynamic Type
     /// without losing its design size.
     func scaledSymbol(size: CGFloat, weight: Font.Weight = .regular) -> some View {
         modifier(ScaledSymbol(size: size, weight: weight))
-    }
-
-    func accentGradientBackground() -> some View {
-        modifier(AccentGradientBackground())
     }
 
     func themedBackground() -> some View {

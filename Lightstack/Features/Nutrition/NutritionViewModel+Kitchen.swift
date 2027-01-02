@@ -15,8 +15,6 @@ extension NutritionViewModel {
 
     func recipes(query: String = "") -> [KitchenCollection] { kitchenItems(kind: .recipe, query: query) }
 
-    func kitchenItem(id: UUID) -> KitchenCollection? { repository.kitchenCollection(id: id) }
-
     // MARK: - Saved meals
 
     /// Creates a saved meal, or replaces an existing one's name and items when `id` is given.

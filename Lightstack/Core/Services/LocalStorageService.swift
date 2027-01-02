@@ -123,11 +123,17 @@ final class LocalStorageService {
         request.sortDescriptors = [NSSortDescriptor(key: "date", ascending: false)]
         request.relationshipKeyPathsForPrefetching = ["exercises"]
         let all = (try? context.fetch(request)) ?? []
-        let logged = all.filter { workout in
-            let exercises = workout.exercises as? Set<CDExercise> ?? []
-            return exercises.contains { !(($0.sets as? Set<CDWorkoutSet>) ?? []).isEmpty }
-        }
-        return Array(logged.prefix(limit))
+        return Array(all.filter(Self.hasLoggedSet).prefix(limit))
+    }
+
+    private static func hasLoggedSet(_ workout: CDWorkout) -> Bool {
+        let exercises = workout.exercises as? Set<CDExercise> ?? []
+        return exercises.contains { !(($0.sets as? Set<CDWorkoutSet>) ?? []).isEmpty }
+    }
+
+    /// `fetchWorkoutsForDate`, but only real sessions (at least one logged set), as History shows.
+    func fetchLoggedWorkouts(userId: UUID, date: Date) -> [CDWorkout] {
+        fetchWorkoutsForDate(userId: userId, date: date).filter(Self.hasLoggedSet)
     }
 
     /// Number of logged sets across all exercises of a workout.

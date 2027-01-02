@@ -267,7 +267,7 @@ final class OutboxWritePathTests: XCTestCase {
         await stack.flushAll()
         // Another device's row for the same day, with a different id.
         try? await stack.remote.upsertRestDay(RestDay(id: UUID(), userId: userId, date: day.startOfDay, createdAt: Date()))
-        XCTAssertEqual(stack.remote.restDays.count, 2)
+        XCTAssertEqual(stack.remote.restDays.count, 1, "one row per (user, day)")
         restRepo.removeRestDay(userId: userId, date: day)
         await stack.flushAll()
         XCTAssertTrue(stack.remote.restDays.isEmpty)
@@ -333,12 +333,13 @@ final class OutboxWritePathTests: XCTestCase {
         XCTAssertEqual(stack.remote.sets[s.id]?.isPR, true)
     }
 
-    func testDeletesAndInsertsAreNeverCoalesced() async {
+    /// A delete is never merged into an insert: it stays queued, and the insert it supersedes is dropped.
+    func testDeleteIsKeptAndSupersedesTheQueuedInsert() async {
         let (_, _, s) = seedLocal()
         workoutRepo.saveSet(s, exerciseId: s.exerciseId)
         workoutRepo.deleteSet(s)
         let types = await queuedTypes()
-        XCTAssertTrue(types.contains(.insertSet))
+        XCTAssertFalse(types.contains(.insertSet))
         XCTAssertTrue(types.contains(.deleteSet))
     }
 

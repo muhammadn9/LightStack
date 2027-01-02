@@ -29,9 +29,6 @@ struct MovementProfile: Equatable {
     var swayMinorDegrees: Double = 12
     var swayMajorDegrees: Double = 20
 
-    /// Joint angles that must be visible for this movement to be tracked.
-    var requiredJoints: [JointAngle] { [primary] }
-
     var isTracked: Bool { id != "untracked" }
 }
 
