@@ -19,6 +19,18 @@ final class CoachChatTests: LightstackUITestCase {
         let oneLineHeight = field.frame.height
         let long = String(repeating: "I want a heavier bench press today please. ", count: 6)
         type(long, into: field)
+        // On a slow runner typeText can return before the app has caught up; wait before measuring.
+        let trimmed = long.trimmingCharacters(in: .whitespaces)
+        let typed = NSPredicate { element, _ in
+            ((element as? XCUIElement)?.value as? String)?.contains(trimmed) == true
+        }
+        XCTAssertEqual(XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: typed, object: field)], timeout: timeout),
+                       .completed, "Typed text never fully reached the field: \(field.value ?? "nil")")
+        let grown = NSPredicate { element, _ in
+            ((element as? XCUIElement)?.frame.height ?? 0) > oneLineHeight + 10
+        }
+        // A timeout is left to the height assertion below, which has the clearer message.
+        _ = XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: grown, object: field)], timeout: timeout)
         shot("chat-long-message")
         let screen = app.windows.firstMatch.frame
         XCTAssertGreaterThan(field.frame.height, oneLineHeight + 10, "Field did not grow beyond one line")
