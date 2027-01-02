@@ -161,7 +161,7 @@ struct DaySheetView: View {
 
     private func reload() {
         if historyViewModel == nil { historyViewModel = environment.makeHistoryViewModel() }
-        workouts = environment.localStorageService.fetchWorkoutsForDate(userId: userId, date: date)
+        workouts = environment.localStorageService.fetchLoggedWorkouts(userId: userId, date: date)
             .map { Workout(from: $0) }
         isRestDay = environment.localStorageService.isRestDay(userId: userId, date: date)
     }

@@ -92,10 +92,14 @@ final class LiveActivityController {
 
     // MARK: - Updating
 
+    /// The unit shown next to the lock-screen weight. Workouts are logged and stored in pounds; the
+    /// Weight Unit setting does not convert them, so it must not relabel them either.
+    static let weightUnitLabel = "lb"
+
     private func currentState() -> LightstackWorkoutAttributes.ContentState? {
         guard let active, let today, today.phase == .active else { return nil }
         active.syncElapsed()
-        let unit = UserDefaults.standard.string(forKey: "weightUnit") == "kg" ? "kg" : "lb"
+        let unit = Self.weightUnitLabel
         return LiveActivityMapper.contentState(
             exercises: today.exercises,
             loggedSets: active.loggedSets,

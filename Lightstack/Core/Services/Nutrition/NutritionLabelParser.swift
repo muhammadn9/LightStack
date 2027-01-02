@@ -450,7 +450,7 @@ enum NutritionLabelParser {
     }
 
     private static func formatQty(_ v: Double) -> String {
-        v == v.rounded() ? String(Int(v)) : String(v)
+        v == v.rounded() ? String(format: "%.0f", v) : String(v)
     }
 
     // MARK: Nutrient extraction

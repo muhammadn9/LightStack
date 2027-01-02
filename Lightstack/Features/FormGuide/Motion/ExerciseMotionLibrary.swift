@@ -54,7 +54,7 @@ enum ExerciseMotionLibrary {
         var best: (ExerciseGuideMotion, Float)?
         for candidate in candidates {
             let score = similarityScore(queryWords: words, candidate: candidate)
-            if best == nil || score > best!.1 { best = (candidate, score) }
+            if best.map({ score > $0.1 }) ?? true { best = (candidate, score) }
         }
         guard let (winner, score) = best else { return nil }
         if specific { return winner }

@@ -47,6 +47,17 @@ final class DataHygieneService {
         var prs = PRRepository.CleanupSummary()
     }
 
+    /// Restore, then the one-time cleanup, only if the restore succeeded: on incomplete history the
+    /// cleanup would do half its work and mark itself done. A later successful restore runs it.
+    /// Returns the restore's error.
+    @MainActor
+    @discardableResult
+    static func restoreThenCleanUp(restore: () async throws -> Void, cleanUp: () -> Void) async -> Error? {
+        do { try await restore() } catch { return error }
+        cleanUp()
+        return nil
+    }
+
     private func flagKey(_ userId: UUID) -> String { "lightstack.dataHygiene.v\(Self.version).\(userId.uuidString)" }
 
     func hasRun(userId: UUID) -> Bool { defaults.bool(forKey: flagKey(userId)) }

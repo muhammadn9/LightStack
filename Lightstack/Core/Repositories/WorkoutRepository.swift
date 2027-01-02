@@ -18,11 +18,6 @@ final class WorkoutRepository {
 
     // MARK: - Fetch
 
-    func fetchTodayWorkout(userId: UUID) -> Workout? {
-        let cdWorkouts = localStorage.fetchWorkoutsForDate(userId: userId, date: Date())
-        return cdWorkouts.first.map { Workout(from: $0) }
-    }
-
     func fetchWorkout(id: UUID) -> Workout? {
         localStorage.fetchWorkout(id: id).map { Workout(from: $0) }
     }

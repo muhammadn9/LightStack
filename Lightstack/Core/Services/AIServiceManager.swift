@@ -6,7 +6,6 @@ import os
 final class AIServiceManager {
 
     private var providers: [AIProvider]
-    private var currentProviderIndex: Int = 0
     private let logger = Logger(subsystem: "org.lightstack.app", category: "AIServiceManager")
     private let now: () -> Date
 

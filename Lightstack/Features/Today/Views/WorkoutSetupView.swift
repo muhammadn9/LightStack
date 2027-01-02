@@ -14,6 +14,7 @@ struct WorkoutSetupView: View {
     @State private var snapshot = ProgressSnapshot()
     @State private var selectedDay: SelectedDay?
     @State private var manualEntryDate: Date?
+    @State private var rollover = DayRollover()
 
     private struct SelectedDay: Identifiable {
         let date: Date
@@ -44,7 +45,7 @@ struct WorkoutSetupView: View {
         return first.isEmpty ? part : "\(part), \(first)"
     }
 
-    private var dateText: String { DateFormatter.weekdayMonthDay.string(from: Date()) }
+    private var dateText: String { DateFormatter.weekdayMonthDay.string(from: rollover.today) }
 
     var body: some View {
         ScrollViewReader { scroll in
@@ -86,7 +87,11 @@ struct WorkoutSetupView: View {
         .tabBarBackdrop()
         .scrollDismissesKeyboard(.interactively)
         .onChange(of: viewModel.selectedWorkoutType) { _, _ in refreshLastSession() }
+        .onDayMayHaveChanged {
+            if rollover.advance() != nil { refreshSnapshot() }
+        }
         .onAppear {
+            _ = rollover.advance()
             refreshSnapshot()
             if let userId = environment.authService.currentUser()?.userId {
                 viewModel.loadSplitDays(userId: userId)

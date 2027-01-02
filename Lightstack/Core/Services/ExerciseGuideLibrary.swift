@@ -55,9 +55,6 @@ final class ExerciseGuideLibrary {
         byLowercasedName = Dictionary(loaded.map { ($0.catalogName.lowercased(), $0) }, uniquingKeysWith: { first, _ in first })
     }
 
-    /// Catalog names that have a bundled guide.
-    var mappedCatalogNames: [String] { guides.map(\.catalogName) }
-
     /// Exact (case-insensitive) catalog match first, then the closest catalog name by
     /// `ExerciseNameResolver`. nil when nothing is close enough.
     func guide(for exerciseName: String) -> ExerciseGuide? {

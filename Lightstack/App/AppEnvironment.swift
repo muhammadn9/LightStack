@@ -702,9 +702,11 @@ final class AppEnvironment: ObservableObject, AuthServiceDelegate {
         let service = syncRestoreService
         let full = Task { @MainActor in try await service.restoreAll(userId: userId, assumeFreshInstall: true) }
         let cutoff = Task { try? await Task.sleep(nanoseconds: 60_000_000_000); full.cancel() }
-        _ = try? await full.value
+        await DataHygieneService.restoreThenCleanUp(
+            restore: { _ = try await full.value },
+            cleanUp: { runDataHygieneIfNeeded(userId: userId) }
+        )
         cutoff.cancel()
-        runDataHygieneIfNeeded(userId: userId)
         syncService.triggerFlush()   // repair uploads, if any
     }
 
@@ -748,13 +750,14 @@ final class AppEnvironment: ObservableObject, AuthServiceDelegate {
         let queue = offlineQueueManager
         Task { @MainActor [weak self] in
             await queue.flush()
-            do {
-                try await service.restoreAll(userId: userId)
-            } catch {
-                self?.logger.info("background restore stopped: \(String(describing: error), privacy: .public)")
+            // Cleanup comes after hydration, so duplicates that came back from the cloud are covered.
+            let failure = await DataHygieneService.restoreThenCleanUp(
+                restore: { try await service.restoreAll(userId: userId) },
+                cleanUp: { self?.runDataHygieneIfNeeded(userId: userId) }
+            )
+            if let failure {
+                self?.logger.info("background restore stopped: \(String(describing: failure), privacy: .public)")
             }
-            // After restore/hydration, so duplicates that came back from the cloud are covered.
-            self?.runDataHygieneIfNeeded(userId: userId)
             self?.syncService.triggerFlush()
         }
     }

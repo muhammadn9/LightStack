@@ -211,8 +211,6 @@ enum LoftBuilder {
 // MARK: - Small math helpers shared by the renderer
 
 enum GuideMath {
-    static func toVec(_ v: SIMD3<Float>) -> SCNVector3 { SCNVector3(v.x, v.y, v.z) }
-
     /// Rotation with local +Y along `y` and local +Z as close to `zRef` as possible (local X = Y x Z).
     static func basis(y: SIMD3<Float>, zRef: SIMD3<Float>) -> simd_quatf {
         let yy = FigureSolver.safeNormalize(y)

@@ -176,6 +176,11 @@ final class ActiveWorkoutViewModel: ObservableObject {
         clock.isPaused ? resumeTimer() : pauseTimer()
     }
 
+    /// One past the highest number used: counting would repeat a number once an earlier set is deleted.
+    static func nextSetNumber(after sets: [WorkoutSet]) -> Int {
+        (sets.map(\.setNumber).max() ?? 0) + 1
+    }
+
     /// Parse editing fields, create WorkoutSet, return it for logging.
     func buildSet(exerciseId: UUID) -> WorkoutSet? {
         guard let repsStr = editingReps[exerciseId],
@@ -195,7 +200,7 @@ final class ActiveWorkoutViewModel: ObservableObject {
 
         let rir = Int(editingRir[exerciseId] ?? "2") ?? 2
         let existingSets = loggedSets[exerciseId] ?? []
-        let setNumber = existingSets.count + 1
+        let setNumber = Self.nextSetNumber(after: existingSets)
 
         let workoutSet = WorkoutSet.create(
             exerciseId: exerciseId,
@@ -296,22 +301,6 @@ final class ActiveWorkoutViewModel: ObservableObject {
                 reps: Self.nonEmpty(target?.prefillReps) ?? reps,
                 rir: Self.nonEmpty(target?.prefillRir) ?? rir
             )
-        }
-    }
-
-    /// Reset legacy single-set fields after logging (carries forward last logged values).
-    func resetToTargets(for exercise: Exercise) {
-        if let lastSet = loggedSets[exercise.id]?.last {
-            editingWeight[exercise.id] = lastSet.weightLbs == 0 ? "BW" : String(format: "%g", lastSet.weightLbs)
-            editingReps[exercise.id] = String(lastSet.reps)
-            editingRir[exercise.id] = lastSet.rir.map(String.init) ?? ""
-            editingNote[exercise.id] = ""
-        } else {
-            editingWeight[exercise.id] = nil
-            editingReps[exercise.id] = nil
-            editingRir[exercise.id] = nil
-            editingNote[exercise.id] = ""
-            prefillTargets(for: exercise)
         }
     }
 
@@ -419,7 +408,7 @@ final class ActiveWorkoutViewModel: ObservableObject {
 
         let entry = pending[index]
         let existingSets = loggedSets[exerciseId] ?? []
-        let setNumber = existingSets.count + 1
+        let setNumber = Self.nextSetNumber(after: existingSets)
 
         let workoutSet: WorkoutSet
 

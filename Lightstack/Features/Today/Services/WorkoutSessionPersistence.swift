@@ -119,10 +119,4 @@ final class WorkoutSessionPersistence {
         userDefaults.removeObject(forKey: stateKey)
         logger.debug("Cleared session state")
     }
-
-    // MARK: - Check
-
-    func hasActiveSession() -> Bool {
-        restoreSession() != nil
-    }
 }

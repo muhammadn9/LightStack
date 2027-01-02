@@ -94,8 +94,6 @@ final class WorkoutSetupViewModel: ObservableObject {
 
     var energyDots: Int { Self.energyDots(for: energyLevel) }
 
-    static let timePresets = [30, 45, 60, 75, 90]
-
     private let profileRepository: ProfileRepository
     private let validationService: ValidationService
 

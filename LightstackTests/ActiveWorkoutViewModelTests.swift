@@ -408,3 +408,29 @@ final class ActiveWorkoutViewModelTests: XCTestCase {
         vm.stopTimer()
     }
 }
+
+// MARK: - Set numbers after a deletion
+
+extension ActiveWorkoutViewModelTests {
+
+    private func set(_ exerciseId: UUID, _ number: Int) -> WorkoutSet {
+        WorkoutSet.create(exerciseId: exerciseId, setNumber: number, weightLbs: 100, reps: 5, rir: 2)
+    }
+
+    /// Set 1 of 3 was deleted: the next one must not be a second "set 3".
+    func testLogPendingSetAfterADeletionDoesNotRepeatANumber() {
+        let model = ActiveWorkoutViewModel()
+        let id = UUID()
+        model.loggedSets[id] = [set(id, 2), set(id, 3)]
+        model.pendingSets[id] = [PendingSetInput(weight: "100", reps: "5", rir: "2", previous: nil)]
+        XCTAssertEqual(model.logPendingSet(at: 0, exerciseId: id)?.setNumber, 4)
+    }
+
+    func testBuildSetAfterADeletionDoesNotRepeatANumber() {
+        let model = ActiveWorkoutViewModel()
+        let id = UUID()
+        model.loggedSets[id] = [set(id, 2)]
+        model.editingReps[id] = "5"
+        XCTAssertEqual(model.buildSet(exerciseId: id)?.setNumber, 3)
+    }
+}

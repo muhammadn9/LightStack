@@ -48,6 +48,10 @@ struct NutritionDashboardView: View {
         }
         .onAppear(perform: refresh)
         .onChange(of: viewModel.dataVersion) { _, _ in refresh() }
+        .onChange(of: viewModel.today) { previous, today in
+            selectedDay = DayRollover.follow(selectedDay, from: previous, to: today)
+            refresh()
+        }
     }
 
     private func refresh() {

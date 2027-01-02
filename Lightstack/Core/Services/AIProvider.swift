@@ -117,14 +117,6 @@ extension AIProvider {
 // MARK: - Shared error helpers
 
 extension AIProvider {
-    func missingAPIKeyError() -> NSError {
-        NSError(
-            domain: "\(name)Service",
-            code: -1,
-            userInfo: [NSLocalizedDescriptionKey: "Missing \(name.uppercased())_API_KEY"]
-        )
-    }
-
     func invalidURLError() -> NSError {
         NSError(
             domain: "\(name)Service",

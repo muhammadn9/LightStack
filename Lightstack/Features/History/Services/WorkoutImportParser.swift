@@ -40,6 +40,10 @@ enum WorkoutImportError: Error, Equatable {
 
 enum WorkoutImportParser {
 
+    // Far beyond any real set, and small enough to store and display without overflowing.
+    private static let maxReps = 100_000
+    private static let maxWeightLbs = 1_000_000.0
+
     static func parse(_ text: String) throws -> WorkoutImportParseResult {
         let cleaned = text.replacingOccurrences(of: "```json", with: "", options: .caseInsensitive)
             .replacingOccurrences(of: "```", with: "")
@@ -119,8 +123,7 @@ enum WorkoutImportParser {
     }
 
     private static func parseRIR(_ value: Any?) -> Int? {
-        guard let n = number(value) else { return nil }
-        let rounded = Int(n.rounded(.down))
+        guard let n = number(value), let rounded = Int(exactly: n.rounded(.down)) else { return nil }
         return (0...10).contains(rounded) ? rounded : nil
     }
 
@@ -201,9 +204,12 @@ enum WorkoutImportParser {
                               options: [.regularExpression, .caseInsensitive]) else { return nil }
         let head = String(t[m])
         let headParts = head.components(separatedBy: CharacterSet(charactersIn: "xX"))
-        guard let repsText = headParts.last?.trimmingCharacters(in: .whitespaces), let reps = Int(repsText) else { return nil }
+        guard let repsText = headParts.last?.trimmingCharacters(in: .whitespaces), let reps = Int(repsText),
+              reps <= maxReps else { return nil }
         let weightMatch = head.range(of: #"^\d+(?:\.\d+)?"#, options: .regularExpression)
-        let weight = weightMatch.flatMap { Double(head[$0]) } ?? 0
+        var weight = weightMatch.flatMap { Double(head[$0]) } ?? 0
+        if head.range(of: "kg", options: .caseInsensitive) != nil { weight = BodyWeightUnit.kg.toLbs(weight) }
+        guard weight <= maxWeightLbs else { return nil }
         let rest = String(t[m.upperBound...])
         var rir: Int?
         if let r = rest.range(of: #"(?:abt|about|~|@)?\s*(\d+)\s*rir"#, options: [.regularExpression, .caseInsensitive]),
@@ -220,10 +226,12 @@ enum WorkoutImportParser {
     private static func parseSet(_ raw: Any) -> ImportedSet? {
         guard let dict = raw as? [String: Any],
               let repsValue = number(dict["reps"]) else { return nil }
-        let reps = Int(repsValue)
-        guard reps >= 0 else { return nil }  // 0 = unable, matching in-app logging
+        // 0 = unable, matching in-app logging
+        guard let reps = Int(exactly: repsValue.rounded(.towardZero)), (0...maxReps).contains(reps) else { return nil }
+        let weight = max(0, number(dict["weight_lbs"]) ?? 0)
+        guard weight <= maxWeightLbs else { return nil }
         return ImportedSet(
-            weightLbs: max(0, number(dict["weight_lbs"]) ?? 0),
+            weightLbs: weight,
             reps: reps,
             rir: parseRIR(dict["rir"])
         )

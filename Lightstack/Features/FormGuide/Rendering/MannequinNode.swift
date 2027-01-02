@@ -98,8 +98,6 @@ final class MannequinNode: SCNNode {
         muscleMaterials[group]?.diffuse.contents as? UIColor
     }
 
-    func muscleMaterial(_ group: MuscleGroup) -> SCNMaterial? { muscleMaterials[group] }
-
     func setPalette(_ new: MannequinPalette) {
         palette = new
         bodyMaterial.diffuse.contents = new.body
