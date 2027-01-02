@@ -227,7 +227,7 @@ final class NutritionKitchenUITests: LightstackUITestCase {
         waitFor(any("journal.ring.calories"))
 
         tap(app.buttons["journal.meal.Breakfast.menu"])
-        tap(menuItem("journal.saveAsMeal", "Save as meal"))
+        tap(menuItem("journal.saveAsMeal", "Save as meal"), until: app.alerts.textFields.firstMatch)
         let field = waitFor(app.alerts.textFields.firstMatch)
         field.tap()
         field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 12))
@@ -279,7 +279,7 @@ final class NutritionKitchenUITests: LightstackUITestCase {
     func testFavoriteUnitsComeFirstInThePicker() throws {
         start()
         tap(app.buttons["journal.menu"])
-        tap(menuItem("journal.menu.settings", "Journal settings"))
+        tap(menuItem("journal.menu.settings", "Journal settings"), until: app.buttons["settings.favoriteUnits"])
         tap(app.buttons["settings.favoriteUnits"])
         // Start clean: other runs may have left favourites behind.
         for unit in ["serving", "g", "oz", "ml", "flOz", "cup", "tbsp", "tsp"] {
@@ -305,7 +305,7 @@ final class NutritionKitchenUITests: LightstackUITestCase {
         // Put things back.
         tap(app.buttons["addfood.back"])
         tap(app.buttons["journal.menu"])
-        tap(menuItem("journal.menu.settings", "Journal settings"))
+        tap(menuItem("journal.menu.settings", "Journal settings"), until: app.buttons["settings.favoriteUnits"])
         tap(app.buttons["settings.favoriteUnits"])
         tap(app.buttons["settings.unit.oz"])
     }

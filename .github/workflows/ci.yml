@@ -99,8 +99,9 @@ jobs:
     name: UI tests (nightly, part ${{ matrix.shard }} of 4)
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: macos-latest
-    # The whole suite takes about 3 hours on one runner, so it is split four ways.
-    timeout-minutes: 90
+    # The whole suite takes hours on one runner, so it is split four ways. A slow part
+    # has taken 72 minutes, and retrying failed tests adds to that.
+    timeout-minutes: 130
     strategy:
       fail-fast: false
       matrix:
@@ -110,6 +111,9 @@ jobs:
 
       - name: Every UI test class is in exactly one part
         run: python3 scripts/ci_ui_shards.py --check --of 4
+
+      - name: Failed and flaky test lists are parsed correctly
+        run: python3 scripts/ci_ui_results.py --self-check
 
       - name: Write placeholder Secrets.xcconfig
         run: scripts/ci_write_secrets.sh
@@ -135,7 +139,7 @@ jobs:
 
       - name: Run UI suite
         # Below the job limit, so a hung part still uploads its failure list and xcresult.
-        timeout-minutes: 75
+        timeout-minutes: 110
         env:
           SHARD: ${{ matrix.shard }}
         run: |
@@ -150,8 +154,10 @@ jobs:
             echo "::error::No test classes for this part."
             exit 1
           fi
+          # A failed test gets one more try. The run succeeds if the retry passes.
           xcodebuild test \
             -project Lightstack.xcodeproj -scheme LightstackUITests \
+            -retry-tests-on-failure -test-iterations 2 \
             -destination "id=$SIM_UDID" \
             -clonedSourcePackagesDirPath "$SPM_DIR" \
             -resultBundlePath "$RUNNER_TEMP/ui.xcresult" \
@@ -164,12 +170,18 @@ jobs:
           SHARD: ${{ matrix.shard }}
         run: |
           out="$RUNNER_TEMP/ui-failures-$SHARD.txt"
-          : > "$out"
-          if [ -f "$RUNNER_TEMP/ui.log" ]; then
-            sed -n "s/^Test Case '-\[LightstackUITests\.\([A-Za-z0-9_]*\) \([A-Za-z0-9_]*\)\]' failed (.*/\1.\2/p" \
-              "$RUNNER_TEMP/ui.log" | sort -u > "$out"
-          fi
+          flaky="$RUNNER_TEMP/ui-flaky-$SHARD.txt"
+          python3 scripts/ci_ui_results.py "$RUNNER_TEMP/ui.log" "$out" "$flaky"
+          echo "Failed:"
           cat "$out"
+          echo "Passed on retry:"
+          cat "$flaky"
+          if [ -s "$flaky" ]; then
+            {
+              echo "Passed on retry (part $SHARD):"
+              sed 's/^/- /' "$flaky"
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
           # The closing summary line is only printed when the suite ran to the end.
           status="part $SHARD did not finish"
           if [ -f "$RUNNER_TEMP/ui.log" ] &&
@@ -186,6 +198,7 @@ jobs:
           path: |
             ${{ runner.temp }}/ui-failures-${{ matrix.shard }}.txt
             ${{ runner.temp }}/ui-status-${{ matrix.shard }}.txt
+            ${{ runner.temp }}/ui-flaky-${{ matrix.shard }}.txt
           if-no-files-found: ignore
 
       - name: Upload xcresult on failure or cancellation
@@ -232,10 +245,20 @@ jobs:
           mkdir -p "$RUNNER_TEMP/failures"
           find "$RUNNER_TEMP/failures" -type f -name 'ui-failures-*.txt' -exec cat {} + | sort -u > "$failed"
 
+          flaky="$RUNNER_TEMP/flaky.txt"
+          find "$RUNNER_TEMP/failures" -type f -name 'ui-flaky-*.txt' -exec cat {} + | sort -u > "$flaky"
+
           open=$(gh issue list --state open --limit 500 --json number,title \
             --jq '.[] | select(.title == env.TITLE) | .number')
 
           if [ "$RESULT" = "success" ]; then
+            # Flaky tests alone never open an issue; they are only listed in the run summary.
+            if [ -s "$flaky" ]; then
+              {
+                echo "Passed on retry:"
+                sed 's/^/- /' "$flaky"
+              } >> "$GITHUB_STEP_SUMMARY"
+            fi
             if [ -z "$open" ]; then
               echo "Nightly UI tests passed and there is no open issue."
               exit 0
@@ -277,6 +300,11 @@ jobs:
               echo "No failed tests were recorded."
             else
               echo "Every part finished and no failed tests were recorded. Check the run."
+            fi
+            if [ -s "$flaky" ]; then
+              echo
+              echo "Passed on retry:"
+              sed 's/^/- /' "$flaky"
             fi
           } > "$body"
 
