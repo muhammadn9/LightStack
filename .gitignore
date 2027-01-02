@@ -44,3 +44,7 @@ brag-output/
 .agents/
 skills-lock.json
 .spm/
+
+# Coach replay output and private history (never commit)
+coach-replay*/
+LightStackCoachTest/
