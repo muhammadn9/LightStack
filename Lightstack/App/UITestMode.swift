@@ -46,8 +46,14 @@ enum UITestMode {
         guard let i = args.firstIndex(of: "-uiTestingFakeRemote"), i + 1 < args.count else { return nil }
         return args[i + 1]
     }
+    /// `-uiTestingSignOutOffline` makes the server sign-out call fail like an offline device.
+    static let signOutOffline: Bool = ProcessInfo.processInfo.arguments.contains("-uiTestingSignOutOffline")
+    /// `-uiTestingCorruptStore` overwrites the UI-test store with garbage before it loads (recovery test).
+    static let corruptStore: Bool = ProcessInfo.processInfo.arguments.contains("-uiTestingCorruptStore")
     /// `-uiTestingSkipLaunchFlush` keeps the launch-time flush from running (foreground-trigger test).
     static let skipLaunchFlush: Bool = ProcessInfo.processInfo.arguments.contains("-uiTestingSkipLaunchFlush")
+    /// `-uiTestingSignedOut` starts signed out, so the welcome screen shows (auth redesign tests).
+    static let signedOut: Bool = ProcessInfo.processInfo.arguments.contains("-uiTestingSignedOut")
     /// `-uiTestingFreshInstall` seeds no local profile or history: the app starts like a new device.
     static let freshInstall: Bool = ProcessInfo.processInfo.arguments.contains("-uiTestingFreshInstall")
     /// `-uiTestingRemoteSeed history` fills the fake remote with a profile, workouts, a rest day and a tombstone.
@@ -102,11 +108,15 @@ enum UITestMode {
         defaults.removeObject(forKey: SessionExpiryTracker.defaultsKey)
         defaults.removeObject(forKey: RestPreference.key)
         defaults.removeObject(forKey: PerArmPreference.key)
+        defaults.removeObject(forKey: WorkoutSetupViewModel.energyKey)
+        defaults.removeObject(forKey: WorkoutSetupViewModel.timeKey)
+        defaults.removeObject(forKey: CoachPreferences.focusKey)
         defaults.removeObject(forKey: "lightstack_offline_queue_v1")
         defaults.removeObject(forKey: "lightstack.lastSuccessfulRestore.\(userId.uuidString)")
         defaults.set(0, forKey: "selectedTab")
         defaults.set("gym", forKey: "appSide")
         defaults.removeObject(forKey: "nutritionSelectedTab")
+        defaults.removeObject(forKey: "progressSegment")
         defaults.removeObject(forKey: "nutritionSetupSkipped")
         defaults.removeObject(forKey: WaterUnit.storageKey)
         defaults.removeObject(forKey: ServingUnitPreferences.storageKey)

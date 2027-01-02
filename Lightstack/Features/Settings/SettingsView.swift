@@ -79,6 +79,19 @@ struct SettingsView: View {
                 SyncQueueDebugSection()
                 #endif
 
+                Section("Legal") {
+                    NavigationLink(destination: LegalView(document: .privacy)) {
+                        Text("Privacy Policy")
+                    }
+                    .accessibilityIdentifier("settings.privacy")
+                    .listRowBackground(AppTheme.surface)
+                    NavigationLink(destination: LegalView(document: .terms)) {
+                        Text("Terms of Use")
+                    }
+                    .accessibilityIdentifier("settings.terms")
+                    .listRowBackground(AppTheme.surface)
+                }
+
                 Section("Account") {
                     Button(action: requestSignOut) {
                         HStack {
@@ -101,6 +114,15 @@ struct SettingsView: View {
             } message: {
                 Text("\(unsyncedCount) \(unsyncedCount == 1 ? "change is" : "changes are") saved on this iPhone but not yet uploaded. They'll upload next time you sign in on this device.")
             }
+        }
+        .alert("Account problem", isPresented: Binding(
+            get: { environment.authErrorMessage != nil },
+            set: { if !$0 { environment.authErrorMessage = nil } }
+        )) {
+            Button("OK", role: .cancel) {}
+                .accessibilityIdentifier("settings.authError.ok")
+        } message: {
+            Text(environment.authErrorMessage ?? "")
         }
         .background(AppTheme.background.ignoresSafeArea())
         .navigationTitle("Settings")
